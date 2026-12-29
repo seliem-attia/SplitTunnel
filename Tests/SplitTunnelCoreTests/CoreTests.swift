@@ -485,3 +485,8 @@ private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2
     #expect(parts(s).proxy["persistent-keepalive"] as? Int == 25)
     #expect(parts(s).group["lazy"] as? Bool == false)
 }
+
+@Test func placeholderAddressesSurviveARestart() throws {
+    let cfg = MihomoConfig.build(settings: Settings(), servers: [("a", try WireGuardConfig.parse(sample))], secret: "x")
+    #expect((cfg["profile"] as? [String: Any])?["store-fake-ip"] as? Bool == true)
+}

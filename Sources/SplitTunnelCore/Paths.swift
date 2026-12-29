@@ -3,7 +3,7 @@ import Foundation
 /// Fixed names and locations shared by the menu bar app, the helper and the scripts.
 /// Keep in sync with scripts/install-helper.sh.
 public enum Paths {
-    public static let version = "0.8.0"
+    public static let version = "0.8.1"
 
     /// Root-owned home of the helper: binaries, settings, WireGuard files, mihomo config.
     public static let supportDir = "/Library/Application Support/SplitTunnel"

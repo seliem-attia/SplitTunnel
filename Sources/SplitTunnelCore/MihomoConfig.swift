@@ -119,7 +119,10 @@ public enum MihomoConfig {
             "unified-delay": true,
             "external-controller": "\(Paths.apiHost):\(Paths.apiPort)",
             "secret": secret,
-            "profile": ["store-selected": false, "store-fake-ip": false],
+            // Placeholder addresses keep their names across restarts of the engine. Otherwise a
+            // program that remembers one would be sent to whatever name got it next. The file
+            // (cache.db) is in a folder only root can read.
+            "profile": ["store-selected": false, "store-fake-ip": true],
             "proxies": servers.map { proxy(name: proxyName($0.name), $0.config, tunnelDNS: settings.tunnelDNS, maySleep: maySleep) },
         ]
 
