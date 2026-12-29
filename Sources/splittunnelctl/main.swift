@@ -44,7 +44,8 @@ Protection
 
 Menu bar app
   preferences [--json]      notifications and open at login
-  set notifications on|off
+  set notifications on|off  all notifications
+  set start-notice on|off   confirm protection when a selected app starts
   set open-at-login on|off
 
 AI assistants
@@ -211,9 +212,9 @@ func loginItem(_ action: String) -> Bool {
     }
 }
 
-func notificationsOn() -> Bool {
+func appPreference(_ key: String) -> Bool {
     CFPreferencesAppSynchronize(appID as CFString)
-    return CFPreferencesCopyAppValue("notifications" as CFString, appID as CFString) as? Bool ?? true
+    return CFPreferencesCopyAppValue(key as CFString, appID as CFString) as? Bool ?? true
 }
 
 struct AppInfo: Encodable {
@@ -522,12 +523,12 @@ case "resume":
     print("resumed")
 
 case "set":
-    guard args.count == 2 else { fail("set dns|quit-apps|fail-open|notifications|open-at-login <value>") }
-    if args[0] == "notifications" {
+    guard args.count == 2 else { fail("set dns|quit-apps|fail-open|notifications|start-notice|open-at-login <value>") }
+    if let key = ["notifications": "notifications", "start-notice": "startNotice"][args[0]] {
         let on = onOff(args[1])
-        CFPreferencesSetAppValue("notifications" as CFString, on as CFBoolean, appID as CFString)
+        CFPreferencesSetAppValue(key as CFString, on as CFBoolean, appID as CFString)
         guard CFPreferencesAppSynchronize(appID as CFString) else { fail("could not save the preference.") }
-        print("notifications = \(on ? "on" : "off")")
+        print("\(args[0]) = \(on ? "on" : "off")")
         exit(0)
     }
     if args[0] == "open-at-login" {
@@ -564,10 +565,10 @@ case "uninstall":
     print(runAsAdmin("/bin/bash '\(script)'", prompt: "SplitTunnel needs your password to remove its background service."))
 
 case "preferences":
-    struct Out: Encodable { let notifications: Bool; let openAtLogin: Bool }
-    let p = Out(notifications: notificationsOn(), openAtLogin: loginItem("status"))
+    struct Out: Encodable { let notifications: Bool; let startNotice: Bool; let openAtLogin: Bool }
+    let p = Out(notifications: appPreference("notifications"), startNotice: appPreference("startNotice"), openAtLogin: loginItem("status"))
     if json { printJSON(p) } else {
-        print("notifications\t\(p.notifications ? "on" : "off")\nopen-at-login\t\(p.openAtLogin ? "on" : "off")")
+        print("notifications\t\(p.notifications ? "on" : "off")\nstart-notice\t\(p.startNotice ? "on" : "off")\nopen-at-login\t\(p.openAtLogin ? "on" : "off")")
     }
 
 case "logs":

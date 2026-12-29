@@ -52,7 +52,7 @@ struct SettingsView: View {
                     .tag(t)
             }
         }
-        .frame(width: 560, height: 480)
+        .frame(width: 560, height: 560)
         .tint(Brand.accent)
         .disabled(model.busy)
     }
@@ -132,6 +132,7 @@ private struct ErrorLine: View {
 private struct GeneralPane: View {
     @ObservedObject var model: AppModel
     @AppStorage("notifications") private var notifications = true
+    @AppStorage("startNotice") private var startNotice = true
 
     var body: some View {
         Form {
@@ -155,11 +156,28 @@ private struct GeneralPane: View {
             }
             Section {
                 Toggle("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
-                Toggle("Notifications", isOn: $notifications)
-                    .help("When an app is blocked or quit, and when the tunnel goes down or comes back.")
+                Toggle(isOn: $notifications) {
+                    Text("Notifications")
+                    Text("When an app is quit or not protected, when the tunnel fails or comes back, and leak test results.")
+                }
+                Toggle(isOn: $startNotice) {
+                    Text("Confirm protection when a selected app starts")
+                    Text("Only in \"only these apps\" mode.")
+                }
+                .disabled(!notifications || model.settings.mode != .onlySelected)
+                if notifications && model.notificationsBlocked {
+                    LabeledContent {
+                        Button("Open System Settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                        }
+                    } label: {
+                        Label("macOS blocks notifications of SplitTunnel", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                }
             } footer: {
-                Text("The helper keeps protecting your apps while this menu bar app is closed.")
+                Text("Protection keeps running while this app is closed. Notifications need the app to be open.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             ErrorLine(model: model)
         }

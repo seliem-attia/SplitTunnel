@@ -28,6 +28,11 @@ final class AppModel: ObservableObject {
     private var lastAppProblems: [String] = []
     private var lastDNS: Bool?
     private var loadedOnce = false
+    /// Last change made here; an answer from before it must not overwrite it.
+    private var lastWrite = Date.distantPast
+    /// Notifications are switched off for SplitTunnel in System Settings.
+    @Published var notificationsBlocked = false
+    private var lastStartNotice: [String: Date] = [:]
     /// When this process started; used to notice that the app was replaced on disk.
     private let launchDate = Date()
     /// The helper is updated together with the app: once per launch, automatically.
@@ -46,6 +51,11 @@ final class AppModel: ObservableObject {
     init() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         refresh()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let path = app?.bundleURL?.resolvingSymlinksInPath().path
+            MainActor.assumeIsolated { if let path { self?.appStarted(path) } }
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
@@ -80,10 +90,9 @@ final class AppModel: ObservableObject {
                     notifyIfNeeded(st)
                     status = st
                 }
-                if !loadedOnce {
-                    loadedOnce = true
-                    await loadSettingsAndServers()
-                }
+                // Every time: splittunnelctl or an assistant may have changed something.
+                loadedOnce = true
+                await loadSettingsAndServers()
                 if helperOutdated && !helperUpdateAttempted && !busy && !needsRelaunch {
                     helperUpdateAttempted = true
                     installHelper(prompt: L("SplitTunnel was updated. Enter your password to update its background service as well."))
@@ -98,15 +107,20 @@ final class AppModel: ObservableObject {
     }
 
     func loadSettingsAndServers() async {
-        if case .success(let r) = await Self.send(HelperRequest(.getSettings)), let s = r.settings { settings = s }
-        if case .success(let r) = await Self.send(HelperRequest(.listServers)), let list = r.servers { servers = list }
+        let asked = Date()
+        if case .success(let r) = await Self.send(HelperRequest(.getSettings)), let s = r.settings,
+           asked > lastWrite, !busy, s != settings { settings = s }
+        if case .success(let r) = await Self.send(HelperRequest(.listServers)), let list = r.servers,
+           asked > lastWrite, !busy, list != servers { servers = list }
     }
 
     private func run(_ req: HelperRequest, then: ((HelperResponse) -> Void)? = nil) {
         busy = true
+        lastWrite = Date()
         Task {
             let result = await Self.send(req)
             busy = false
+            lastWrite = Date()
             switch result {
             case .success(let r):
                 if r.ok {
@@ -358,6 +372,36 @@ final class AppModel: ObservableObject {
             notify(title: L("Name lookups leave the tunnel"), body: Self.dnsWarning)
         }
         lastDNS = st.dnsThroughTunnel
+    }
+
+    /// A selected app was started: say whether it is protected, once the tunnel has had time.
+    private func appStarted(_ path: String) {
+        guard UserDefaults.standard.object(forKey: "startNotice") as? Bool ?? true,
+              settings.enabled, settings.mode == .onlySelected,
+              let app = settings.apps.first(where: { $0.path == path || AppEntry.realPath($0.path) == AppEntry.realPath(path) }),
+              Date().timeIntervalSince(lastStartNotice[path] ?? .distantPast) > 20 else { return }
+        lastStartNotice[path] = Date()
+        Task {
+            for _ in 0..<10 {
+                if let st = status, helperReachable, st.state == .protected, Date().timeIntervalSince(st.updated) < 10 {
+                    notify(title: String(format: L("%@ is protected"), app.name),
+                           body: String(format: L("VPN active via %@. Connections past the VPN are blocked."), st.currentServer ?? "?"))
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            // Other states have their own notification.
+            guard isRunning(app), status?.state == .degraded || status?.state == .connecting else { return }
+            notify(title: String(format: L("%@ is offline for now"), app.name),
+                   body: L("The VPN is not reachable. The app is blocked until it is back, nothing leaks."))
+        }
+    }
+
+    func checkNotificationPermission() {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let blocked = s.authorizationStatus == .denied
+            Task { @MainActor in self.notificationsBlocked = blocked }
+        }
     }
 
     static let dnsWarning = L("Name lookups go to your normal DNS server right now: it sees which names are looked up. Your traffic and IP stay protected. SplitTunnel tries again on its own.")

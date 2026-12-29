@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func showSettings() {
+        model.checkNotificationPermission()
         model.refreshLoginItem()   // may have been changed with splittunnelctl
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsView(model: model))

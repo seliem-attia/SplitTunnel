@@ -32,7 +32,7 @@ On macOS most VPN apps either tunnel everything or offer split tunneling that ca
 - Fails closed: if the tunnel engine dies, the firewall stays shut until it is back. Optionally ("only selected" mode) the rest of the Mac can get its connection back after a set time, with the selected apps quit and kept closed. When you switch protection off yourself, apps are left alone.
 - "All except selected" mode: fails closed. A 10-minute pause helps with hotel and train login pages.
 - Leak test from the point of view of a protected app: web IP, WebRTC/STUN IP, IPv6, DNS, and TCP/UDP/ping that try to go around the tunnel over Wi-Fi/Ethernet (must be refused), plus the IP of the other apps and whether your selected apps are recognised. A check without an answer counts as "not checked", never as passed. See [SECURITY.md](SECURITY.md#checking-it-yourself).
-- Live traffic per app, notifications when something is blocked.
+- Live traffic per app, notifications when a protected app starts, is quit or loses the VPN (each optional).
 - No accounts, no telemetry, no update checks. Nothing leaves your Mac except your own traffic.
 
 | Tunnel down | All except selected | Off |

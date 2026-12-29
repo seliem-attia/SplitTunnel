@@ -77,7 +77,7 @@ public struct MCP {
     private static let appForms = "Each app as a name (Safari), a path (/Applications/Foo.app) or a bundle id."
 
     /// Settings by name: the values `splittunnelctl set` takes.
-    private static let settingNames = ["dns", "quit-apps", "fail-open", "notifications", "open-at-login"]
+    private static let settingNames = ["dns", "quit-apps", "fail-open", "notifications", "start-notice", "open-at-login"]
 
     static let tools: [Tool] = [
         Tool(name: "status", title: "Status",
@@ -159,7 +159,7 @@ public struct MCP {
              about: "Whether the menu bar app shows notifications and opens at login, as JSON.",
              effect: .reads) { _ in Call(["preferences", "--json"]) },
         Tool(name: "change_setting", title: "Change a setting",
-             about: "dns (on/off, recommended on), quit-apps (on/off, recommended on), fail-open (never, or 10 to 600 seconds; recommended never), notifications (on/off), open-at-login (on/off).",
+             about: "dns (on/off, recommended on), quit-apps (on/off, recommended on), fail-open (never, or 10 to 600 seconds; recommended never), notifications (on/off, all of them), start-notice (on/off, confirms protection when a selected app starts), open-at-login (on/off).",
              effect: .weakens,
              properties: ["name": string("Setting", settingNames), "value": string("on, off, never or seconds")],
              required: ["name", "value"]) { a in Call(["set", try text(a, "name"), try text(a, "value")]) },
