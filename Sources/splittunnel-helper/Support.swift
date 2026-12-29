@@ -100,13 +100,18 @@ final class MihomoAPI: @unchecked Sendable {
 
     func now(of group: String) -> String? {
         let (code, obj) = request("GET", "/proxies/\(group)")
-        guard code == 200 else { return nil }
-        return (obj as? [String: Any])?["now"] as? String
+        guard code == 200, let now = (obj as? [String: Any])?["now"] as? String else { return nil }
+        return MihomoConfig.serverName(now)
     }
 
     @discardableResult
     func select(_ group: String, _ name: String) -> Bool {
         request("PUT", "/proxies/\(group)", body: ["name": name]).0 == 204
+    }
+
+    @discardableResult
+    func selectServer(_ name: String) -> Bool {
+        select(MihomoConfig.vpnGroup, MihomoConfig.proxyName(name))
     }
 
     @discardableResult
@@ -119,7 +124,8 @@ final class MihomoAPI: @unchecked Sendable {
         let url = MihomoConfig.testURL.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
         let (code, obj) = request("GET", "/group/\(group)/delay?url=\(url)&timeout=5000", timeout: 8)
         guard code == 200, let d = obj as? [String: Any] else { return [:] }
-        return d.compactMapValues { ($0 as? NSNumber)?.intValue }
+        return Dictionary(d.compactMap { k, v in (v as? NSNumber).map { (MihomoConfig.serverName(k), $0.intValue) } },
+                          uniquingKeysWith: { a, _ in a })
     }
 
     /// Close every open connection, so nothing keeps a route that no longer applies.
@@ -142,14 +148,21 @@ enum Firewall {
     /// Rules currently loaded with the DNS redirect.
     private(set) static var loadedDNSRedirect = false
 
+    /// Result of the last load, flush or check, without asking pf again.
+    private(set) static var on = false
+    /// This helper loaded the rules itself (others may be left from an older version).
+    private(set) static var loaded = false
+
     static func load(dnsRedirect: Bool) -> Bool {
         let rules = PFRules.render(dnsRedirect: dnsRedirect)
         guard FileManager.default.createFile(atPath: Paths.pfRulesFile, contents: Data(rules.utf8),
                                              attributes: [.posixPermissions: 0o600]) else { return false }
         guard Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-f", Paths.pfRulesFile]).code == 0 else { return false }
         loadedDNSRedirect = dnsRedirect
-        if !enabled() {
-            // -E takes a reference; released again with -X on shutdown.
+        loaded = true
+        if token == nil || !enabled() {
+            // -E takes our own reference, so pf stays on when another program that also uses it
+            // releases its own; released again with -X when protection is switched off.
             let r = Shell.run("/sbin/pfctl", ["-E"])
             if let m = r.out.range(of: #"Token : (\d+)"#, options: .regularExpression) {
                 token = String(r.out[m]).components(separatedBy: ": ").last
@@ -161,6 +174,8 @@ enum Firewall {
     static func flush() {
         Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-F", "all"])
         loadedDNSRedirect = false
+        on = false
+        loaded = false
         if let t = token { Shell.run("/sbin/pfctl", ["-X", t]); token = nil }
     }
 
@@ -170,6 +185,11 @@ enum Firewall {
 
     /// pf on, anchor reachable from the main ruleset and our rules loaded.
     static func active() -> Bool {
+        on = check()
+        return on
+    }
+
+    private static func check() -> Bool {
         guard enabled() else { return false }
         guard Shell.run("/sbin/pfctl", ["-sr"]).out.contains("anchor \"com.apple/*\"") else { return false }
         return Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-sr"]).out.contains("user != 0")

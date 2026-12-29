@@ -56,6 +56,9 @@ public enum ProtectionState: String, Codable, Sendable {
     /// Tunnel engine down for too long, firewall lifted ("only selected" mode). Selected apps
     /// are quit and kept closed.
     case failedOpen
+    /// The firewall rules cannot be enabled: a program could get past the tunnel. In "only
+    /// selected" mode the selected apps are kept closed.
+    case noFirewall
     /// Pause for a captive portal ("all except selected" mode).
     case paused
 }
@@ -80,6 +83,9 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     public var foreignVPN: String? = nil
     /// Name lookups are answered inside the tunnel (nil: not checked yet or DNS option off).
     public var dnsThroughTunnel: Bool? = nil
+    /// Selected apps that would not be recognised: running from another place than the one in
+    /// the list, or missing there. Ready to show.
+    public var appProblems: [String] = []
     public var engineRunning: Bool = false
     public var firewallActive: Bool = false
     public var tunnelOK: Bool? = nil

@@ -146,6 +146,7 @@ enum Snapshot {
             .init(title: L("Name lookups stay inside the tunnel"), detail: L("Lookups are answered by SplitTunnel and resolved through the VPN."), ok: true),
             .init(title: L("Firewall blocks connections past the tunnel"), detail: String(format: L("Direct TCP, UDP and ping over %@ were refused."), "en0"), ok: true),
             .init(title: L("Other apps use the normal connection"), detail: String(format: L("Not selected apps leave as %@."), "198.51.100.23"), ok: true),
+            .init(title: L("Selected apps are recognised"), detail: String(format: L("%@: found, and no copy runs from another place."), "Safari, Mail"), ok: true),
         ])
         let shots = [
             ("1-protected", m1, false),

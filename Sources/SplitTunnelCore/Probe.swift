@@ -16,6 +16,8 @@ public struct ProbeReport: Codable, Equatable, Sendable {
     public var interface: String?
     /// TCP connection bound to the physical interface, past the tunnel, succeeded (must not).
     public var boundTCPConnected: Bool = false
+    /// A TCP connection through the normal route worked (shows that TCP can be judged).
+    public var controlTCPConnected: Bool = false
     /// UDP query bound to the physical interface got an answer (must not).
     public var boundUDPAnswered: Bool = false
     /// The same UDP query through the normal route got an answer (shows the server works).
@@ -48,6 +50,7 @@ public enum Probe {
             || tcpConnects(host: "2001:4860:4860::8888", port: 443, family: AF_INET6, boundTo: nil)
         r.dnsAddresses = resolveV4("example.com")
         r.interface = physicalInterface()
+        r.controlTCPConnected = tcpConnects(host: "1.1.1.1", port: 443, family: AF_INET, boundTo: nil)
         if let iface = r.interface {
             r.boundTCPConnected = tcpConnects(host: "1.1.1.1", port: 443, family: AF_INET, boundTo: iface)
             for (ip, port) in udpServers {
@@ -204,6 +207,8 @@ public enum Probe {
     }
 
     /// STUN binding request (RFC 5389), returns the XOR-MAPPED-ADDRESS.
+    /// The socket first talks to a private address, as WebRTC and torrent programs do: what
+    /// follows must take the VPN all the same.
     static func stunMappedIP(host: String, port: UInt16) -> String? {
         let addrs = resolveV4(host)
         guard let ip = addrs.first, var a = sockaddr4(ip, port) else { return nil }
@@ -213,6 +218,12 @@ public enum Probe {
         setTimeouts(fd, seconds: 3)
         var txid = [UInt8](repeating: 0, count: 12)
         arc4random_buf(&txid, 12)
+        if var local = sockaddr4("10.255.255.254", 9) {
+            let one: [UInt8] = [0]
+            _ = withUnsafePointer(to: &local) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                sendto(fd, one, 1, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+            usleep(200_000)
+        }
         let req: [UInt8] = [0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42] + txid
         for _ in 0..<2 {
             let sent = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

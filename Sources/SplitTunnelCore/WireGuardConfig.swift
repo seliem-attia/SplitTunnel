@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// A WireGuard client configuration as providers hand it out (wg-quick format).
@@ -71,7 +72,10 @@ public struct WireGuardConfig: Equatable, Sendable {
         var v6: String?
         for a in addrs.split(separator: ",") {
             let ip = a.trimmingCharacters(in: .whitespaces).split(separator: "/").first.map(String.init) ?? ""
-            if ip.contains(":") { v6 = v6 ?? ip } else if isIPv4(ip) { v4 = v4 ?? ip }
+            if ip.contains(":") {
+                guard isIPv6(ip) else { throw ParseError.invalid("Address") }
+                v6 = v6 ?? ip
+            } else if isIPv4(ip) { v4 = v4 ?? ip }
         }
         guard let v4 else { throw ParseError.missing("IPv4 address") }
 
@@ -80,9 +84,11 @@ public struct WireGuardConfig: Equatable, Sendable {
 
         let dns = (iface["dns"] ?? "").split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { isIPv4($0) || $0.contains(":") }
+            .filter { isIPv4($0) || isIPv6($0) } // search domains are allowed here, too
         let mtu = iface["mtu"].flatMap { Int($0) }
+        if let mtu, !(576...9000).contains(mtu) { throw ParseError.invalid("MTU") }
         let keepalive = peer["persistentkeepalive"].flatMap { Int($0) }
+        if let keepalive, !(0...65535).contains(keepalive) { throw ParseError.invalid("PersistentKeepalive") }
 
         return WireGuardConfig(privateKey: priv, addressV4: v4, addressV6: v6, dns: dns, mtu: mtu,
                                publicKey: pub, presharedKey: psk, endpointHost: host,
@@ -108,6 +114,11 @@ public struct WireGuardConfig: Equatable, Sendable {
 
     static func isKey(_ s: String) -> Bool {
         s.count == 44 && s.hasSuffix("=") && Data(base64Encoded: s)?.count == 32
+    }
+
+    static func isIPv6(_ s: String) -> Bool {
+        var a = in6_addr()
+        return inet_pton(AF_INET6, s, &a) == 1
     }
 
     static func isIPv4(_ s: String) -> Bool {
@@ -139,8 +150,8 @@ public struct ServerInfo: Codable, Equatable, Hashable, Identifiable, Sendable {
         }
         var name = String(mapped)
         while name.contains("--") { name = name.replacingOccurrences(of: "--", with: "-") }
-        name = name.trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
-        if name.isEmpty { name = "server" }
-        return String(name.prefix(40))
+        name = String(name.trimmingCharacters(in: CharacterSet(charactersIn: "-_")).prefix(40))
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+        return name.isEmpty ? "server" : name
     }
 }

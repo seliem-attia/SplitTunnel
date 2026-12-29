@@ -32,8 +32,11 @@ enum ServerStore {
     }
 
     static func importServer(name raw: String, content: String) throws -> String {
-        _ = try WireGuardConfig.parse(content)
+        let config = try WireGuardConfig.parse(content)
         ensureDir()
+        guard Engine.accepts(config) else {
+            throw WireGuardConfig.ParseError.invalid("The WireGuard file (the tunnel engine refuses it)")
+        }
         var name = ServerInfo.sanitizedName(raw)
         let existing = Set(list().map(\.name))
         if existing.contains(name) {
@@ -50,7 +53,9 @@ enum ServerStore {
     }
 
     static func remove(name: String) -> Bool {
-        guard name == ServerInfo.sanitizedName(name) else { return false }
+        // Only names that exist: never a path from outside.
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: Paths.serversDir)) ?? []
+        guard files.contains(name + ".conf") else { return false }
         return (try? FileManager.default.removeItem(atPath: Paths.serversDir + "/" + name + ".conf")) != nil
     }
 }
@@ -62,6 +67,24 @@ final class Engine: @unchecked Sendable {
     let api = MihomoAPI()
 
     var running: Bool { process?.isRunning ?? false }
+
+    /// Lets mihomo check a configuration with only this server. One bad server would otherwise
+    /// stop the whole engine, and with it the internet connection.
+    static func accepts(_ wg: WireGuardConfig) -> Bool {
+        var s = Settings()
+        s.enabled = true
+        let path = Paths.mihomoDir + "/check.json"
+        try? FileManager.default.createDirectory(atPath: Paths.mihomoDir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        guard let data = try? MihomoConfig.render(MihomoConfig.build(settings: s, servers: [("check", wg)], secret: "check")) else { return false }
+        unlink(path)
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return false }
+        defer { unlink(path) }
+        let written = (try? UnixSocket.writeAll(fd, data)) != nil
+        close(fd)
+        return written && Shell.run(Paths.mihomoBinary, ["-t", "-d", Paths.mihomoDir, "-f", path]).code == 0
+    }
 
     /// Writes a fresh config with a new secret and starts mihomo.
     func start(settings: Settings, servers: [(name: String, config: WireGuardConfig)]) -> Bool {

@@ -17,7 +17,7 @@ enum ShieldArt {
             case .protected: self = .protected
             case .connecting: self = .connecting
             case .degraded: self = .degraded
-            case .failedOpen: self = .failed
+            case .failedOpen, .noFirewall: self = .failed
             case .paused: self = .paused
             case .off, .needsServer, nil: self = .off
             }

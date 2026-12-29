@@ -6,7 +6,9 @@ import SplitTunnelCore
 /// tick() once a second, the control socket calls handle() from its own threads.
 final class Controller: @unchecked Sendable {
     private let lock = NSLock()
-    private var settings = Settings.load(from: Paths.settingsFile)
+    private var settings = Settings()
+    /// settings.json and its backup are unreadable: block instead of guessing.
+    private var settingsDamaged = false
     private var servers: [(name: String, config: WireGuardConfig)] = []
     private let engine = Engine()
     private var status = HelperStatus()
@@ -20,6 +22,17 @@ final class Controller: @unchecked Sendable {
     private var lastRestart = Date.distantPast
     private var lastTick = Date()
     private var needsRestart = true
+    private var quickExits = 0
+    private var nextStart = Date.distantPast
+    private var firewallFailed = false
+    private var nextFirewallTry = Date.distantPast
+    // Selected apps started from a place the rules do not cover.
+    private let strays = StrayFinder()
+    private var strayNotes: [String: (text: String, until: Date)] = [:]
+    // Kill loop: has its own lock, so it keeps running while a tick waits for the engine.
+    private let killLock = NSLock()
+    private var killSettings: Settings?
+    private var killed: (names: String, at: Date)?
     private var pausedUntil: Date?
     private var lastStats = Date.distantPast
     private var connBytes: [String: Int64] = [:]
@@ -29,6 +42,7 @@ final class Controller: @unchecked Sendable {
     private var dnsRedirectBroken = false
     private var dnsCheckDue = true
     private var dnsCheckRunning = false
+    private var dnsRetryAt = Date.distantFuture
     private var wantDNSRedirect: Bool { settings.tunnelDNS && !dnsRedirectBroken }
 
     // Tunables
@@ -39,7 +53,23 @@ final class Controller: @unchecked Sendable {
     private let restartSpacing: TimeInterval = 600
 
     init() {
+        switch Settings.load(from: Paths.settingsFile, backup: Paths.settingsBackup) {
+        case .ok(let s): settings = s
+        case .none: break
+        case .damaged:
+            settingsDamaged = true
+            Log.write("settings.json and its backup are damaged: internet blocked until new settings are saved")
+        }
         servers = ServerStore.load()
+        updateKillLoop()
+    }
+
+    private func persist() throws {
+        try settings.save(to: Paths.settingsFile)
+        chmod(Paths.settingsFile, 0o644)
+        try? settings.save(to: Paths.settingsBackup)
+        chmod(Paths.settingsBackup, 0o644)
+        settingsDamaged = false
     }
 
     // MARK: - Main loop
@@ -49,7 +79,10 @@ final class Controller: @unchecked Sendable {
         defer { lock.unlock() }
         let now = Date()
         // Woke from sleep (loop stood still): test the tunnel again soon.
-        if now.timeIntervalSince(lastTick) > 20 { nextTunnelTest = now.addingTimeInterval(8) }
+        if now.timeIntervalSince(lastTick) > 20 {
+            nextTunnelTest = now.addingTimeInterval(8)
+            dnsCheckDue = true
+        }
         lastTick = now
         if let p = pausedUntil, p <= now {
             pausedUntil = nil
@@ -57,27 +90,40 @@ final class Controller: @unchecked Sendable {
             if engine.running { applySelections(); engine.api.closeAll() }
         }
 
+        if settingsDamaged {
+            closeFirewall(now, dnsRedirect: false)
+            publish(.degraded, message: "The settings file is damaged. The internet stays blocked until you choose your apps and switch protection on again.")
+            return
+        }
         guard settings.enabled else { tickOff(); return }
         guard !servers.isEmpty else {
             stopEngine()
-            Firewall.flush()
-            enforceUnprotected()
-            publish(.needsServer, message: "Import a WireGuard configuration to start.")
+            if settings.mode == .onlySelected {
+                updateKillLoop()
+                enforceFast()
+                if Firewall.active() { Firewall.flush() }
+                publish(.needsServer, message: "Import a WireGuard configuration to start.")
+            } else {
+                // Everything was meant to use the VPN: stay closed.
+                closeFirewall(now, dnsRedirect: false)
+                publish(.needsServer, message: "No VPN server left. The internet is blocked until you import one or switch protection off.")
+            }
             return
         }
 
         // Firewall first: nothing leaves outside the tunnel while the engine (re)starts.
-        if !failedOpen && (!Firewall.active() || Firewall.loadedDNSRedirect != wantDNSRedirect) {
-            if !Firewall.load(dnsRedirect: wantDNSRedirect) {
-                enforceUnprotected()
-                publish(.degraded, message: "The firewall could not be enabled.")
-                return
-            }
-            Log.write("firewall on")
-        }
+        if !failedOpen { closeFirewall(now, dnsRedirect: wantDNSRedirect) }
 
-        if needsRestart || !engine.running {
-            if !engine.running && !needsRestart { Log.write("engine exited, restarting") }
+        if (needsRestart || !engine.running) && (needsRestart || now >= nextStart) {
+            if !engine.running && !needsRestart {
+                // Exits right after the start: wait longer each time instead of trying every second.
+                let quick = engine.startedAt.map { now.timeIntervalSince($0) < 10 } ?? true
+                quickExits = quick ? min(quickExits + 1, 5) : 0
+                Log.write("engine exited, restarting")
+            } else {
+                quickExits = 0
+            }
+            nextStart = now.addingTimeInterval(quickExits == 0 ? 0 : TimeInterval(1 << quickExits))
             needsRestart = false
             if engine.start(settings: settings, servers: servers) {
                 dnsCheckDue = true
@@ -93,10 +139,14 @@ final class Controller: @unchecked Sendable {
         if healthy {
             unhealthySince = nil
             if failedOpen {
-                if Firewall.load(dnsRedirect: wantDNSRedirect) {
-                    failedOpen = false
-                    Log.write("engine back, firewall on again")
-                }
+                failedOpen = false
+                nextFirewallTry = .distantPast
+                closeFirewall(now, dnsRedirect: wantDNSRedirect)
+                Log.write("engine back, firewall \(firewallFailed ? "failed" : "on again")")
+            }
+            if dnsRedirectBroken && now >= dnsRetryAt {
+                dnsRedirectBroken = false
+                dnsCheckDue = true
             }
             applySelections()
             scheduleTunnelTest(now)
@@ -108,14 +158,17 @@ final class Controller: @unchecked Sendable {
             if settings.mode == .onlySelected && settings.failOpenAfterSeconds > 0 && !failedOpen
                 && down > TimeInterval(settings.failOpenAfterSeconds) {
                 // Selected apps first, then give the rest of the Mac its connection back.
-                quitSelected(reason: "tunnel engine down")
-                Firewall.flush()
                 failedOpen = true
+                updateKillLoop()
+                enforceFast()
+                Firewall.flush()
                 Log.write("engine down \(Int(down)) s: firewall lifted, selected apps kept closed")
             }
         }
 
-        if failedOpen { enforceUnprotected() }
+        updateKillLoop()
+        enforceFast()
+        checkStrays(now)
 
         let state: ProtectionState
         var message: String?
@@ -124,6 +177,15 @@ final class Controller: @unchecked Sendable {
             message = settings.quitAppsWhenUnprotected
                 ? "The tunnel engine is down. Selected apps stay closed, the rest of the Mac uses the normal connection."
                 : "The tunnel engine is down. Selected apps are NOT protected right now."
+        } else if firewallFailed {
+            state = .noFirewall
+            if settings.mode == .allExceptSelected {
+                message = "The firewall rules cannot be enabled, probably because another program replaced them. Apps could get past the VPN."
+            } else if settings.quitAppsWhenUnprotected {
+                message = "The firewall rules cannot be enabled, probably because another program replaced them. Selected apps are kept closed."
+            } else {
+                message = "The firewall rules cannot be enabled, probably because another program replaced them. Selected apps could get past the VPN."
+            }
         } else if !healthy {
             state = engine.startedAt.map { now.timeIntervalSince($0) < 15 } == true ? .connecting : .degraded
             message = state == .degraded ? "The tunnel engine does not answer. Nothing leaves outside the VPN." : nil
@@ -141,31 +203,106 @@ final class Controller: @unchecked Sendable {
         publish(state, message: message)
     }
 
-    /// Kill loop for the time the selected apps are not protected. Runs often, cheap.
+    /// Loads the rules if they are missing or differ. On failure `firewallFailed` is set and the
+    /// selected apps are closed at once; it is tried again every few seconds.
+    private func closeFirewall(_ now: Date, dnsRedirect: Bool) {
+        if Firewall.loaded && Firewall.active() && Firewall.loadedDNSRedirect == dnsRedirect {
+            firewallFailed = false
+            return
+        }
+        if firewallFailed && now < nextFirewallTry { return }
+        var ok = Firewall.load(dnsRedirect: dnsRedirect)
+        // Selected apps are quit when this fails, so rule out a hiccup first (macOS reloads its
+        // own rules now and then).
+        for _ in 0..<2 where !ok && !firewallFailed {
+            usleep(400_000)
+            ok = Firewall.load(dnsRedirect: dnsRedirect)
+        }
+        if !ok && dnsRedirect && Firewall.load(dnsRedirect: false) {
+            // The redirect is the only optional part. Try it again later.
+            ok = true
+            dnsRedirectBroken = true
+            dnsRetryAt = now.addingTimeInterval(60)
+            status.dnsThroughTunnel = false
+            Log.write("dns redirect rules refused, loaded the firewall without them")
+        }
+        if ok {
+            Log.write("firewall on")
+        } else if !firewallFailed {
+            Log.write("firewall could not be enabled")
+        }
+        firewallFailed = !ok
+        nextFirewallTry = now.addingTimeInterval(5)
+        updateKillLoop()
+        enforceFast()
+    }
+
+    /// Kill loop for the time the selected apps are not protected. Runs often, cheap; does not
+    /// need the main lock.
     func enforceFast() {
-        lock.lock()
-        defer { lock.unlock() }
-        if shouldBlockSelected() { quitSelected(reason: "not protected") }
+        killLock.lock()
+        defer { killLock.unlock() }
+        guard let s = killSettings else { return }
+        let names = Processes.quitSelected(s)
+        if !names.isEmpty {
+            killed = (names.joined(separator: ", "), Date())
+            Log.write("quit \(killed!.names) (not protected)")
+        }
+    }
+
+    private func updateKillLoop() {
+        killLock.lock()
+        defer { killLock.unlock() }
+        killSettings = shouldBlockSelected() ? settings : nil
+        if let k = killed {
+            status.lastQuit = k.names
+            status.lastQuitAt = k.at
+            killed = nil
+        }
+    }
+
+    /// Copies of selected apps that no rule covers would use the normal connection.
+    private func checkStrays(_ now: Date) {
+        guard settings.mode == .onlySelected else {
+            strayNotes = [:]
+            status.appProblems = []
+            return
+        }
+        var quit: [String] = []
+        for s in strays.find(settings, now: now) {
+            let temporary = s.bundle.contains("/AppTranslocation/")
+            strayNotes[s.app.name] = (temporary
+                ? "\(s.app.name) was started by macOS from a temporary place and would not be protected. Move it to the Applications folder and add it again."
+                : "\(s.app.name) was started from \((s.bundle as NSString).deletingLastPathComponent), not from the place in the list, and would not be protected. Add this copy or start the other one.",
+                now.addingTimeInterval(120))
+            if settings.quitAppsWhenUnprotected && Processes.quit(s.pid) && !quit.contains(s.app.name) { quit.append(s.app.name) }
+        }
+        if !quit.isEmpty {
+            status.lastQuit = quit.joined(separator: ", ")
+            status.lastQuitAt = now
+            Log.write("quit \(status.lastQuit!) (started from a place no rule covers)")
+        }
+        strayNotes = strayNotes.filter { note in note.value.until > now && settings.apps.contains { $0.name == note.key } }
+        status.appProblems = strayNotes.keys.sorted().map { strayNotes[$0]!.text }
     }
 
     private func shouldBlockSelected() -> Bool {
         guard settings.mode == .onlySelected, settings.quitAppsWhenUnprotected, !settings.apps.isEmpty else { return false }
         // Switched off by the user: leave the apps alone, that is a conscious choice.
-        return settings.enabled && (servers.isEmpty || failedOpen)
-    }
-
-    private func enforceUnprotected() {
-        if shouldBlockSelected() { quitSelected(reason: "not protected") }
+        return settings.enabled && (servers.isEmpty || failedOpen || firewallFailed)
     }
 
     private func tickOff() {
         if engine.running { stopEngine() }
-        if Firewall.active() { Firewall.flush(); Log.write("firewall off") }
+        if Firewall.active() || Firewall.on { Firewall.flush(); Log.write("firewall off") }
         failedOpen = false
+        firewallFailed = false
+        strayNotes = [:]
+        status.appProblems = []
         unhealthySince = nil
         pausedUntil = nil
         status.tunnelOK = nil
-        enforceUnprotected()
+        updateKillLoop()
         publish(.off, message: nil)
     }
 
@@ -179,20 +316,11 @@ final class Controller: @unchecked Sendable {
         status.currentServer = nil
     }
 
-    private func quitSelected(reason: String) {
-        let names = Processes.quitSelected(settings)
-        if !names.isEmpty {
-            status.lastQuit = names.joined(separator: ", ")
-            status.lastQuitAt = Date()
-            Log.write("quit \(status.lastQuit!) (\(reason))")
-        }
-    }
-
     /// Fixed server and the pause switch, re-applied after every engine start.
     private func applySelections() {
         let api = engine.api
         if let fixed = settings.fixedServer, servers.contains(where: { $0.name == fixed }) {
-            if api.now(of: MihomoConfig.vpnGroup) != fixed { api.select(MihomoConfig.vpnGroup, fixed) }
+            if api.now(of: MihomoConfig.vpnGroup) != fixed { api.selectServer(fixed) }
         }
         if settings.mode == .allExceptSelected {
             let want = pausedUntil != nil ? "DIRECT" : MihomoConfig.vpnGroup
@@ -242,7 +370,8 @@ final class Controller: @unchecked Sendable {
         } else {
             status.dnsThroughTunnel = false
             dnsRedirectBroken = true
-            Log.write("dns redirect gave \(addresses.isEmpty ? "no answer" : addresses.joined(separator: ",")): switched off until the next engine start")
+            dnsRetryAt = Date().addingTimeInterval(1800)
+            Log.write("dns redirect gave \(addresses.isEmpty ? "no answer" : addresses.joined(separator: ",")): switched off, next try in 30 min")
         }
     }
 
@@ -322,7 +451,7 @@ final class Controller: @unchecked Sendable {
         status.mode = settings.mode
         status.message = message
         status.engineRunning = engine.running
-        status.firewallActive = settings.enabled && !failedOpen && state != .needsServer
+        status.firewallActive = Firewall.on && !firewallFailed
         status.fixedServer = settings.fixedServer
         status.serverCount = servers.count
         status.pausedUntil = pausedUntil
@@ -360,9 +489,12 @@ final class Controller: @unchecked Sendable {
             if let e = new.validationError() { return .failure(e) }
             new.apps = new.apps.reduce(into: []) { acc, a in if !acc.contains(where: { $0.path == a.path }) { acc.append(a) } }
             let old = settings
-            do { try new.save(to: Paths.settingsFile) } catch { return .failure("Cannot save settings: \(error)") }
-            chmod(Paths.settingsFile, 0o644)
+            if new.enabled && !old.enabled && servers.isEmpty && !settingsDamaged {
+                return .failure("Import a WireGuard configuration first, then switch protection on.")
+            }
             settings = new
+            do { try persist() } catch { settings = old; return .failure("Cannot save settings: \(error)") }
+            updateKillLoop()
             if needsEngineRestart(old, new) && new.enabled { needsRestart = true }
             if old.tunnelDNS != new.tunnelDNS { dnsRedirectBroken = false; status.dnsThroughTunnel = nil }
             if old.fixedServer != new.fixedServer && engine.running {
@@ -389,7 +521,7 @@ final class Controller: @unchecked Sendable {
             servers = ServerStore.load()
             if settings.fixedServer == name {
                 settings.fixedServer = nil
-                try? settings.save(to: Paths.settingsFile)
+                try? persist()
             }
             needsRestart = true
             Log.write("server removed: \(name)")
@@ -397,9 +529,9 @@ final class Controller: @unchecked Sendable {
         case .selectServer:
             if let name = req.name, !servers.contains(where: { $0.name == name }) { return .failure("Server not found.") }
             settings.fixedServer = req.name
-            try? settings.save(to: Paths.settingsFile)
+            try? persist()
             if engine.running {
-                if let name = req.name { engine.api.select(MihomoConfig.vpnGroup, name) } else { engine.api.clearFixed(MihomoConfig.vpnGroup) }
+                if let name = req.name { engine.api.selectServer(name) } else { engine.api.clearFixed(MihomoConfig.vpnGroup) }
             }
             r.settings = settings
         case .pause:

@@ -78,6 +78,12 @@ struct MenuView: View {
                     if let msg = st.message {
                         Text(L(msg)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
+                    ForEach(st.appProblems, id: \.self) { p in
+                        Text(L(p)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.settings.enabled, model.settings.tunnelDNS, st.dnsThroughTunnel == false {
+                        Text(AppModel.dnsWarning).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Spacer(minLength: 0)
@@ -270,11 +276,11 @@ struct LeakResults: View {
                 }
                 .buttonStyle(.plain)
             }
-            ForEach(result.checks.filter { open.value || !$0.ok }) { c in
+            ForEach(result.checks.filter { open.value || $0.outcome != .passed }) { c in
                 HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: c.ok ? "checkmark" : "xmark.octagon.fill")
+                    Image(systemName: c.outcome == .passed ? "checkmark" : c.outcome == .failed ? "xmark.octagon.fill" : "questionmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(c.ok ? .green : .red)
+                        .foregroundStyle(c.outcome == .passed ? .green : c.outcome == .failed ? .red : .orange)
                         .frame(width: 14)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(c.title).font(.caption.bold())
@@ -286,7 +292,7 @@ struct LeakResults: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background((result.passed ? Color.green : Color.red).opacity(0.08),
+        .background((result.passed ? Color.green : result.failed ? Color.red : Color.orange).opacity(0.08),
                     in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

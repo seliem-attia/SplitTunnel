@@ -3,7 +3,7 @@ import Foundation
 /// Fixed names and locations shared by the menu bar app, the helper and the scripts.
 /// Keep in sync with scripts/install-helper.sh.
 public enum Paths {
-    public static let version = "0.5.0"
+    public static let version = "0.6.0"
 
     /// Root-owned home of the helper: binaries, settings, WireGuard files, mihomo config.
     public static let supportDir = "/Library/Application Support/SplitTunnel"
@@ -14,6 +14,8 @@ public enum Paths {
     /// Generated firewall rules (see PFRules), root only.
     public static let pfRulesFile = supportDir + "/pf.rules"
     public static let settingsFile = supportDir + "/settings.json"
+    /// Copy of the last good settings, used if settings.json is damaged.
+    public static let settingsBackup = supportDir + "/settings.backup.json"
     public static let serversDir = supportDir + "/servers"
     public static let mihomoDir = supportDir + "/mihomo"
     public static let mihomoConfig = mihomoDir + "/config.yaml"
@@ -26,6 +28,10 @@ public enum Paths {
 
     public static let daemonLabel = "io.github.seliem-attia.splittunnel.helper"
     public static let daemonPlist = "/Library/LaunchDaemons/\(daemonLabel).plist"
+
+    /// Gets the Mac back online without the app: stops the helper (it would put the rules back)
+    /// and removes the rules. The helper starts again with the next restart of the Mac.
+    public static let emergencyCommand = "sudo launchctl bootout system/\(daemonLabel); sudo /sbin/pfctl -a \(pfAnchor) -F all"
 
     /// pf anchor below com.apple/*, which macOS evaluates without touching /etc/pf.conf.
     public static let pfAnchor = "com.apple/260.SplitTunnel"

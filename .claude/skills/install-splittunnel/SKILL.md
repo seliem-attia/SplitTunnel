@@ -108,8 +108,9 @@ switches protection on and waits until the tunnel is up. Single steps are possib
 splittunnelctl leaktest
 ```
 
-All three checks must pass: the VPN exit IP, the IP of the other apps (normal IP in "only" mode, VPN IP in "except"
-mode), and the firewall probe (a direct connection past the tunnel must be refused). Show the user the result in one
+Every check must say PASS: VPN exit, what a protected app reveals (web, WebRTC/UDP, IPv6, DNS), the firewall, the IP of
+the other apps, and whether the selected apps are recognised. `FAIL` is a problem to solve before the user relies on it.
+`????` means a check got no answer: wait a moment and run the test again, and do not report it as passed. Show the user the result in one
 or two sentences. Then point them to the shield in the menu bar: it shows the state, and Settings holds everything
 you configured.
 
@@ -120,8 +121,10 @@ you configured.
 - "No VPN server answers": wrong or expired WireGuard file, the same key in use on another device, or the provider
   blocks the network. Try another server file.
 - Another VPN reported as conflict: disconnect it.
-- No internet at all and the tool does not answer: `sudo /sbin/pfctl -a com.apple/260.SplitTunnel -F all` (the user
-  runs it, it asks for their password).
+- No internet at all and the tool does not answer: `sudo launchctl bootout system/io.github.seliem-attia.splittunnel.helper; sudo /sbin/pfctl -a com.apple/260.SplitTunnel -F all`
+  (the user runs it, it asks for their password). Nothing is protected afterwards, until the next restart or `install-helper`.
+- A selected app is quit right after it starts: it runs from another place than the one in the list. `splittunnelctl status`
+  says from where; move it to /Applications and add it again.
 - Uninstall: `sudo bash "/Library/Application Support/SplitTunnel/bin/uninstall.sh"`, then move the app to the Trash.
 
 ## Updating

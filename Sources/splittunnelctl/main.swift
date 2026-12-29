@@ -17,7 +17,8 @@ Status
   status [--json]           protection state, server, mode, apps
   doctor                    checks the installation and explains problems
   wait [seconds]            waits until protected (default 60 s); exit 0 when protected
-  leaktest [--json]         checks VPN exit, other apps and the firewall; exit 0 when all pass
+  leaktest [--json]         shows what a protected app reveals and tries to get past the firewall;
+                            exit 0 only when every check passed
 
 Apps
   apps                      lists the selected apps
@@ -116,7 +117,7 @@ func resolveApp(_ arg: String) -> AppEntry {
     // Walk up from a file inside a bundle to the .app itself.
     var appURL = url.standardizedFileURL.resolvingSymlinksInPath()
     while appURL.pathExtension.lowercased() != "app" && appURL.path != "/" { appURL.deleteLastPathComponent() }
-    if appURL.path == "/" { appURL = url.standardizedFileURL }
+    if appURL.path == "/" { fail("\(arg) is not an app. Only .app bundles can be selected.") }
     let bundle = Bundle(url: appURL)
     let name = (bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
         ?? (bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String)
@@ -133,11 +134,13 @@ func describe(_ st: HelperStatus, _ s: Settings) -> String {
     case .protected: state = "protected"
     case .connecting: state = "connecting (firewall closed, nothing leaks)"
     case .degraded: state = "VPN not reachable (firewall closed, nothing leaks)"
+    case .noFirewall: state = "firewall not active, " + (s.mode == .onlySelected && s.quitAppsWhenUnprotected ? "selected apps are kept closed" : "apps could get past the VPN")
     case .failedOpen: state = "engine down, firewall lifted, selected apps are kept closed"
     case .paused: state = "paused"
     }
     lines.append("State:    \(state)")
     if let m = st.message { lines.append("Note:     \(m)") }
+    for p in st.appProblems { lines.append("Warning:  \(p)") }
     if let f = st.foreignVPN { lines.append("Conflict: another VPN is active (\(f))") }
     lines.append("Mode:     " + (s.mode == .onlySelected ? "only the selected apps use the VPN" : "everything uses the VPN except the selected apps"))
     lines.append("Server:   \(st.currentServer ?? "-")" + (s.fixedServer == nil ? " (automatic)" : " (fixed)") + ", \(st.serverCount) imported")
@@ -178,18 +181,18 @@ func runLeakTest(json: Bool) -> Never {
     let sem = DispatchSemaphore(value: 0)
     nonisolated(unsafe) var result: LeakTest.Result?
     Task {
-        result = await LeakTest.run(mode: s.mode, enabled: s.enabled, tunnelDNS: s.tunnelDNS, vpnIP: vpnIP)
+        result = await LeakTest.run(settings: s, vpnIP: vpnIP)
         sem.signal()
     }
     sem.wait()
     guard let result else { fail("leak test did not finish") }
     if json {
-        struct Out: Encodable { let passed: Bool; let checks: [[String: String]] }
-        printJSON(Out(passed: result.passed,
-                      checks: result.checks.map { ["title": $0.title, "detail": $0.detail, "ok": $0.ok ? "yes" : "no"] }))
+        struct Out: Encodable { let passed: Bool; let result: String; let checks: [[String: String]] }
+        printJSON(Out(passed: result.passed, result: result.passed ? "passed" : result.failed ? "failed" : "incomplete",
+                      checks: result.checks.map { ["title": $0.title, "detail": $0.detail, "ok": $0.outcome == .passed ? "yes" : $0.outcome == .failed ? "no" : "unknown"] }))
     } else {
-        for c in result.checks { print((c.ok ? "PASS  " : "FAIL  ") + c.title + "\n      " + c.detail) }
-        print(result.passed ? "All checks passed." : "Failed: " + result.summary)
+        for c in result.checks { print((c.outcome == .passed ? "PASS  " : c.outcome == .failed ? "FAIL  " : "????  ") + c.title + "\n      " + c.detail) }
+        print(result.passed ? result.summary : (result.failed ? "Failed: " : "Not everything could be checked: ") + result.summary)
     }
     exit(result.passed ? 0 : 2)
 }
@@ -263,6 +266,7 @@ case "doctor":
     if s.tunnelDNS && st.dnsThroughTunnel == false {
         problems.append("Name lookups do not go through the tunnel. Read /Library/Logs/SplitTunnel/helper.log and report it as an issue.")
     }
+    problems += st.appProblems
     if s.enabled && st.state != .protected && st.state != .paused {
         problems.append("Not protected yet. Wait a few seconds (splittunnelctl wait), then read /Library/Logs/SplitTunnel/helper.log.")
     }

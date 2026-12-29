@@ -25,6 +25,8 @@ final class AppModel: ObservableObject {
     private var timer: Timer?
     private var lastNotifiedQuit: Date?
     private var lastState: ProtectionState?
+    private var lastAppProblems: [String] = []
+    private var lastDNS: Bool?
     private var loadedOnce = false
     /// When this process started; used to notice that the app was replaced on disk.
     private let launchDate = Date()
@@ -248,16 +250,14 @@ final class AppModel: ObservableObject {
     func runLeakTest() {
         leakTestRunning = true
         leakTest = nil
-        let mode = settings.mode
-        let enabled = settings.enabled
-        let tunnelDNS = settings.tunnelDNS
+        let settings = self.settings
         Task {
             var vpnIP: String?
             if case .success(let r) = await Self.send(HelperRequest(.exitIP), timeout: 15) { vpnIP = r.exitIP }
-            let result = await LeakTest.run(mode: mode, enabled: enabled, tunnelDNS: tunnelDNS, vpnIP: vpnIP)
+            let result = await LeakTest.run(settings: settings, vpnIP: vpnIP)
             leakTest = result
             leakTestRunning = false
-            notify(title: result.passed ? L("Leak test passed") : L("Leak test failed"), body: result.summary)
+            notify(title: result.title, body: result.summary)
         }
     }
 
@@ -295,8 +295,8 @@ final class AppModel: ObservableObject {
     }
 
     func uninstallHelper() {
-        guard let res = Bundle.main.resourceURL?.appendingPathComponent("helper") else { return }
-        let script = "/bin/bash " + shellQuote(res.appendingPathComponent("uninstall.sh").path)
+        // The installed copy belongs to root; the one in the app bundle could have been changed.
+        let script = "/bin/bash " + shellQuote(Paths.binDir + "/uninstall.sh")
         runAdmin(script, prompt: L("SplitTunnel needs your password to remove its background service."))
     }
 
@@ -337,16 +337,28 @@ final class AppModel: ObservableObject {
             switch st.state {
             case .failedOpen:
                 notify(title: L("VPN engine stopped"), body: L("Selected apps are kept closed until the tunnel is back."))
+            case .noFirewall:
+                notify(title: L("Firewall not active"), body: L(st.message ?? ""))
             case .degraded where prev == .protected:
                 notify(title: L("VPN not reachable"), body: L("Tunneled traffic is blocked until a server answers. Nothing leaks."))
-            case .protected where prev == .degraded || prev == .failedOpen:
+            case .protected where prev == .degraded || prev == .failedOpen || prev == .noFirewall:
                 notify(title: L("Protected again"), body: st.currentServer ?? "")
             default:
                 break
             }
         }
         lastState = st.state
+        for p in st.appProblems where !lastAppProblems.contains(p) {
+            notify(title: L("App not protected"), body: L(p))
+        }
+        lastAppProblems = st.appProblems
+        if settings.tunnelDNS, st.dnsThroughTunnel == false, lastDNS != false {
+            notify(title: L("Name lookups leave the tunnel"), body: Self.dnsWarning)
+        }
+        lastDNS = st.dnsThroughTunnel
     }
+
+    static let dnsWarning = L("Name lookups go to your normal DNS server right now: it sees which names are looked up. Your traffic and IP stay protected. SplitTunnel tries again on its own.")
 
     func notify(title: String, body: String) {
         guard UserDefaults.standard.object(forKey: "notifications") as? Bool ?? true else { return }
@@ -369,7 +381,7 @@ final class AppModel: ObservableObject {
         case .protected: return .green
         case .connecting: return .blue
         case .degraded, .paused: return .orange
-        case .failedOpen: return .red
+        case .failedOpen, .noFirewall: return .red
         default: return .secondary
         }
     }
@@ -397,6 +409,7 @@ final class AppModel: ObservableObject {
         case .connecting: return L("Connecting …")
         case .degraded: return L("VPN not reachable")
         case .failedOpen: return L("Tunnel engine stopped")
+        case .noFirewall: return L("Firewall not active")
         case .paused: return L("Paused")
         }
     }

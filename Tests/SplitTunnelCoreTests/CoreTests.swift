@@ -71,7 +71,7 @@ func settings(_ mode: RoutingMode) -> Settings {
 @Test func onlySelectedRules() {
     let r = MihomoConfig.rules(for: settings(.onlySelected))
     #expect(r.contains("PROCESS-PATH-REGEX,^/Applications/VLC\\.app/,VPN"))
-    #expect(r.suffix(2) == ["PROCESS-PATH-REGEX,^$,VPN", "MATCH,DIRECT"])
+    #expect(r.suffix(3) == ["PROCESS-PATH-REGEX,^/usr/libexec/nsurlsessiond$,VPN", "PROCESS-PATH-REGEX,^$,VPN", "MATCH,DIRECT"])
     // Local network before any app rule.
     #expect(r.firstIndex(of: "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve")! < r.firstIndex { $0.hasPrefix("PROCESS") }!)
 }
@@ -88,7 +88,7 @@ func settings(_ mode: RoutingMode) -> Settings {
         let cfg = MihomoConfig.build(settings: settings(mode), servers: [("a", wg), ("b", wg)], secret: "x")
         let groups = cfg["proxy-groups"] as! [[String: Any]]
         let vpn = groups.first { $0["name"] as? String == "VPN" }!
-        #expect((vpn["proxies"] as! [String]) == ["a", "b"])
+        #expect((vpn["proxies"] as! [String]) == ["wg-a", "wg-b"])
         #expect(vpn["type"] as? String == "url-test")
         if mode == .allExceptSelected {
             let rest = groups.first { $0["name"] as? String == "Rest" }!
@@ -131,7 +131,7 @@ func settings(_ mode: RoutingMode) -> Settings {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
     let s = settings(.allExceptSelected)
     try s.save(to: url.path)
-    #expect(Settings.load(from: url.path) == s)
+    #expect(Settings.load(from: url.path) == .ok(s))
     try? FileManager.default.removeItem(at: url)
 }
 
@@ -151,7 +151,7 @@ func settings(_ mode: RoutingMode) -> Settings {
     let plain = PFRules.render(dnsRedirect: false)
     #expect(!plain.contains("route-to"))
     #expect(plain.contains("block return out quick on ! utun233 inet proto { tcp, udp } from any to ! <splittunnel_local> user != 0"))
-    #expect(plain.contains("icmp-type echoreq"))
+    #expect(plain.contains("icmp-type { echoreq, timereq, maskreq }"))
     let dns = PFRules.render(dnsRedirect: true)
     #expect(dns.contains("route-to (utun233 198.18.0.1)"))
     // The DNS redirect must come before the general block rule (pf "quick": first match wins).
@@ -184,4 +184,154 @@ func settings(_ mode: RoutingMode) -> Settings {
     #expect(p.dnsThroughEngine)
     p.dnsAddresses = ["198.18.0.7", "93.184.216.34"]
     #expect(!p.dnsThroughEngine)
+}
+
+@Test func ruleCoversEverySpellingOfAName() {
+    var s = settings(.onlySelected)
+    s.apps = [AppEntry(name: "Müller", path: "/Applications/M\u{fc}ller.app")]
+    let r = MihomoConfig.rules(for: s, resolve: { _ in "/Volumes/Real/M\u{fc}ller.app" })
+    let bytes = r.map { Array($0.utf8) }
+    for p in ["/Applications/M\u{fc}ller", "/Applications/Mu\u{308}ller", "/Volumes/Real/M\u{fc}ller", "/Volumes/Real/Mu\u{308}ller"] {
+        #expect(bytes.contains(Array("PROCESS-PATH-REGEX,^\(p)\\.app/,VPN".utf8)))
+    }
+    #expect(s.isSelected(executable: "/Applications/Mu\u{308}ller.app/Contents/MacOS/x"))
+}
+
+@Test func noDownloadRuleWithoutApps() {
+    var s = settings(.onlySelected)
+    s.apps = []
+    #expect(!MihomoConfig.rules(for: s).contains { $0.contains("nsurlsessiond") })
+    #expect(!MihomoConfig.rules(for: settings(.allExceptSelected)).contains { $0.contains("nsurlsessiond") })
+}
+
+/// The engine patch has its own copy of the local ranges.
+@Test func localRangesMatchTheEnginePatch() throws {
+    let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("mihomo/patches")
+    let patches = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        .filter { $0.pathExtension == "patch" }.map { try String(contentsOf: $0, encoding: .utf8) }.joined()
+    let found = patches.components(separatedBy: "netip.MustParsePrefix(\"").dropFirst().map { $0.components(separatedBy: "\"")[0] }
+    #expect(found == MihomoConfig.localRanges)
+}
+
+@Test func otherLookupsUseTheVPN() throws {
+    let wg = try WireGuardConfig.parse(sample)
+    let cfg = MihomoConfig.build(settings: settings(.onlySelected), servers: [("VPN", wg), ("DIRECT", wg)], secret: "x")
+    let dns = cfg["dns"] as! [String: Any]
+    #expect(dns["nameserver"] as? [String] == ["10.2.0.1#VPN"])
+    #expect(dns["direct-nameserver"] as? [String] == ["system"])
+    #expect((dns["nameserver-policy"] as! [String: Any])["captive.apple.com"] != nil)
+    // Server names can never clash with groups.
+    #expect((cfg["proxies"] as! [[String: Any]]).map { $0["name"] as! String } == ["wg-VPN", "wg-DIRECT"])
+    #expect(MihomoConfig.serverName("wg-DIRECT") == "DIRECT")
+    #expect(MihomoConfig.serverName("VPN") == "VPN")
+}
+
+@Test func settingsWithMissingKeysKeepTheRest() throws {
+    let json = #"{"enabled":true,"mode":"allExceptSelected","apps":[{"name":"VLC","path":"/Applications/VLC.app"}]}"#
+    let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+    #expect(s.enabled && s.mode == .allExceptSelected && s.apps.count == 1 && s.tunnelDNS && s.failOpenAfterSeconds == 0)
+}
+
+@Test func damagedSettingsAreNoticed() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let main = dir.appendingPathComponent("s.json").path, backup = dir.appendingPathComponent("b.json").path
+    #expect(Settings.load(from: main, backup: backup) == .none)
+    try Data("{".utf8).write(to: URL(fileURLWithPath: main))
+    #expect(Settings.load(from: main, backup: backup) == .damaged)
+    let s = settings(.allExceptSelected)
+    try s.save(to: backup)
+    #expect(Settings.load(from: main, backup: backup) == .ok(s))
+}
+
+@Test func onlyAppsCanBeSelected() {
+    var s = Settings()
+    for path in ["/System/Library", "/Library/Application Support", "/usr/local/bin/tool"] {
+        s.apps = [AppEntry(name: "x", path: path)]
+        #expect(s.validationError() != nil)
+    }
+}
+
+@Test func rejectsValuesTheEngineRefuses() {
+    for (a, b) in [("fd00::2/128", "zz::zz"), ("DNS = 10.2.0.1", "MTU = 0"), ("PersistentKeepalive = 25", "PersistentKeepalive = 99999")] {
+        #expect(throws: WireGuardConfig.ParseError.self) { try WireGuardConfig.parse(sample.replacingOccurrences(of: a, with: b)) }
+    }
+    let c = try? WireGuardConfig.parse(sample.replacingOccurrences(of: "DNS = 10.2.0.1", with: "DNS = not:an:ip, 10.2.0.1, example.lan"))
+    #expect(c?.dns == ["10.2.0.1"])
+}
+
+@Test func serverNamesAreStable() {
+    for raw in [String(repeating: "a", count: 39) + "-bcdef", "VPN.conf", "-x-"] {
+        let n = ServerInfo.sanitizedName(raw)
+        #expect(ServerInfo.sanitizedName(n) == n)
+    }
+}
+
+@Test func firewallBlocksNAT64() {
+    let r = PFRules.render(dnsRedirect: true)
+    #expect(!r.contains("2000::/3"))
+    #expect(r.contains("to ! <splittunnel_local6> user != 0"))
+}
+
+/// pfctl itself accepts the rules (syntax only, nothing is loaded).
+@Test func pfctlAcceptsTheRules() throws {
+    for dns in [true, false] {
+        let f = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pf")
+        try PFRules.render(dnsRedirect: dns).write(to: f, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: f) }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/sbin/pfctl")
+        p.arguments = ["-nf", f.path]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        p.waitUntilExit()
+        #expect(p.terminationStatus == 0)
+    }
+}
+
+@Test func findsBundles() {
+    #expect(Processes.bundlePath(of: "/Applications/A.app/Contents/Helpers/B.app/Contents/MacOS/B") == "/Applications/A.app")
+    #expect(Processes.bundlePath(of: "/usr/bin/true") == nil)
+    #expect(!Processes.quit(1)) // never a system process
+}
+
+func probe(_ change: (inout ProbeReport) -> Void = { _ in }) -> ProbeReport {
+    var p = ProbeReport()
+    p.httpsIP = "203.0.113.45"
+    p.stunIP = "203.0.113.45"
+    p.interface = "en0"
+    p.controlTCPConnected = true
+    p.controlUDPAnswered = true
+    p.dnsAddresses = ["198.18.0.7"]
+    change(&p)
+    return p
+}
+
+func leakResult(_ p: ProbeReport, own: String? = "198.51.100.23", mode: RoutingMode = .onlySelected) -> LeakTest.Result {
+    .init(checks: LeakTest.evaluate(settings: settings(mode), vpnIP: "203.0.113.45", ownIP: own, probe: p))
+}
+
+@Test func leakTestJudgement() {
+    #expect(leakResult(probe()).passed)
+    #expect(leakResult(probe(), own: "203.0.113.45", mode: .allExceptSelected).passed)
+    // Real address visible: failed.
+    #expect(leakResult(probe { $0.stunIP = "198.51.100.23" }).failed)
+    #expect(leakResult(probe { $0.boundUDPAnswered = true }).failed)
+    #expect(leakResult(probe { $0.ipv6Connected = true }).failed)
+    #expect(leakResult(probe { $0.dnsAddresses = ["93.184.216.34"] }).failed)
+    #expect(leakResult(probe(), mode: .allExceptSelected).failed)
+    // No answer: neither passed nor failed.
+    for r in [leakResult(probe { $0.stunIP = nil }), leakResult(probe { $0.interface = nil }),
+              leakResult(probe { $0.controlUDPAnswered = false }), leakResult(probe { $0.httpsIP = "203.0.113.46" }),
+              leakResult(probe(), own: nil)] {
+        #expect(!r.passed && !r.failed)
+    }
+}
+
+@Test func noticesSystemProxy() {
+    #expect(LeakTest.systemProxy(["HTTPSEnable": 1, "HTTPSProxy": "192.0.2.5", "HTTPSPort": 8080]) == "192.0.2.5:8080")
+    #expect(LeakTest.systemProxy(["HTTPSEnable": 0]) == nil)
 }

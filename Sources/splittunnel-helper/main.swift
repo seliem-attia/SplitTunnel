@@ -9,7 +9,10 @@ import SplitTunnelCore
 //   splittunnel-helper --render-config settings.json server1.conf [server2.conf ...]
 if CommandLine.arguments.count >= 4, CommandLine.arguments[1] == "--render-config" {
     let args = CommandLine.arguments
-    let s = Settings.load(from: args[2])
+    guard case .ok(let s) = Settings.load(from: args[2]) else {
+        FileHandle.standardError.write(Data("\(args[2]): not a settings file\n".utf8))
+        exit(1)
+    }
     var servers: [(name: String, config: WireGuardConfig)] = []
     for path in args[3...] {
         do {

@@ -1,0 +1,217 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Seliem Attia <258189334+seliem-attia@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:22:58 +0100
+Subject: [PATCH] tunnel: do not let the first packet of a UDP socket decide
+ for all
+
+The rules are evaluated once per UDP session, and a session was all
+traffic of one local port. A socket whose first packet went to a private
+address (DIRECT) sent everything after it DIRECT too, and a port reused
+by another app within the session timeout kept the route of the first.
+
+Give local destinations a session of their own and look up the owner of
+the port again after a short silence. TUN only, other listeners keep the
+upstream behaviour.
+---
+ tunnel/tunnel.go           |   2 +-
+ tunnel/udp_session.go      | 113 +++++++++++++++++++++++++++++++++++++
+ tunnel/udp_session_test.go |  54 ++++++++++++++++++
+ 3 files changed, 168 insertions(+), 1 deletion(-)
+ create mode 100644 tunnel/udp_session.go
+ create mode 100644 tunnel/udp_session_test.go
+
+diff --git a/tunnel/tunnel.go b/tunnel/tunnel.go
+index 9821fe5..7bb53ef 100644
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -444,7 +444,7 @@ func handleUDPConn(packet C.PacketAdapter) {
+ 		return
+ 	}
+ 
+-	key := packet.Key()
++	key := udpSessionKey(packet, metadata)
+ 	sender, loaded := natTable.GetOrCreate(key, func() C.PacketSender {
+ 		sender := newPacketSender()
+ 		if sniffingEnable && snifferDispatcher.Enable() {
+diff --git a/tunnel/udp_session.go b/tunnel/udp_session.go
+new file mode 100644
+index 0000000..f5c3069
+--- /dev/null
++++ b/tunnel/udp_session.go
+@@ -0,0 +1,113 @@
++package tunnel
++
++import (
++	"net/netip"
++	"strconv"
++	"sync"
++	"time"
++
++	"github.com/metacubex/mihomo/component/process"
++	C "github.com/metacubex/mihomo/constant"
++)
++
++// SplitTunnel: which UDP packets may share a session.
++//
++// The rules are evaluated for the first packet of a UDP session only, and
++// upstream a session is all traffic of one local address and port. Two cases
++// would then send traffic of an app out of the wrong connection:
++//
++//  1. The first packet goes to a private address (DIRECT, before any app rule)
++//     and the same socket talks to the internet afterwards.
++//  2. The socket is closed and another app gets the same port while the old
++//     session is still alive.
++//
++// So local destinations get a session of their own, and after a short silence
++// the owner of the port is looked up again.
++
++// udpLocalPrefixes: keep in sync with MihomoConfig.localRanges.
++var udpLocalPrefixes = []netip.Prefix{
++	netip.MustParsePrefix("10.0.0.0/8"),
++	netip.MustParsePrefix("172.16.0.0/12"),
++	netip.MustParsePrefix("192.168.0.0/16"),
++	netip.MustParsePrefix("169.254.0.0/16"),
++	netip.MustParsePrefix("127.0.0.0/8"),
++	netip.MustParsePrefix("224.0.0.0/4"),
++	netip.MustParsePrefix("100.64.0.0/10"),
++}
++
++const (
++	udpOwnerRecheck = time.Second
++	udpOwnerForget  = 10 * time.Minute
++	udpOwnerSweepAt = 2048
++)
++
++type udpOwner struct {
++	path       string
++	last       time.Time
++	generation int
++}
++
++var (
++	udpOwners      = map[string]*udpOwner{}
++	udpOwnersMutex sync.Mutex
++
++	// replaced in tests
++	udpNow      = time.Now
++	udpFindPath = func(metadata *C.Metadata) string {
++		_, path, err := process.FindProcessName(C.UDP.String(), metadata.SrcIP, int(metadata.SrcPort))
++		if err != nil {
++			return ""
++		}
++		return path
++	}
++)
++
++func udpSessionKey(packet C.PacketAdapter, metadata *C.Metadata) string {
++	key := packet.Key()
++	if metadata.Type != C.TUN {
++		return key
++	}
++	key += udpOwnerGeneration(key, metadata)
++	ip := metadata.DstIP.Unmap()
++	for _, p := range udpLocalPrefixes {
++		if p.Contains(ip) {
++			return key + "|local"
++		}
++	}
++	return key
++}
++
++// udpOwnerGeneration returns a suffix that changes when the port has a new owner.
++func udpOwnerGeneration(key string, metadata *C.Metadata) string {
++	now := udpNow()
++	udpOwnersMutex.Lock()
++	owner, known := udpOwners[key]
++	if known && now.Sub(owner.last) < udpOwnerRecheck {
++		owner.last = now
++		generation := owner.generation
++		udpOwnersMutex.Unlock()
++		return "#" + strconv.Itoa(generation)
++	}
++	udpOwnersMutex.Unlock()
++
++	path := udpFindPath(metadata)
++
++	udpOwnersMutex.Lock()
++	defer udpOwnersMutex.Unlock()
++	if owner, known = udpOwners[key]; !known {
++		if len(udpOwners) >= udpOwnerSweepAt {
++			for k, o := range udpOwners {
++				if now.Sub(o.last) > udpOwnerForget {
++					delete(udpOwners, k)
++				}
++			}
++		}
++		owner = &udpOwner{path: path}
++		udpOwners[key] = owner
++	} else if owner.path != path {
++		owner.path = path
++		owner.generation++
++	}
++	owner.last = now
++	return "#" + strconv.Itoa(owner.generation)
++}
+diff --git a/tunnel/udp_session_test.go b/tunnel/udp_session_test.go
+new file mode 100644
+index 0000000..8f600f7
+--- /dev/null
++++ b/tunnel/udp_session_test.go
+@@ -0,0 +1,54 @@
++package tunnel
++
++import (
++	"net"
++	"net/netip"
++	"testing"
++	"time"
++
++	C "github.com/metacubex/mihomo/constant"
++)
++
++type sessionTestPacket struct{ src net.Addr }
++
++func (p sessionTestPacket) Data() []byte                                { return nil }
++func (p sessionTestPacket) WriteBack(b []byte, _ net.Addr) (int, error) { return len(b), nil }
++func (p sessionTestPacket) Drop()                                       {}
++func (p sessionTestPacket) LocalAddr() net.Addr                         { return p.src }
++
++func TestUDPSessionKey(t *testing.T) {
++	now := time.Unix(1_800_000_000, 0)
++	path := "/Applications/A.app/Contents/MacOS/A"
++	oldNow, oldFind := udpNow, udpFindPath
++	udpNow = func() time.Time { return now }
++	udpFindPath = func(*C.Metadata) string { return path }
++	defer func() { udpNow, udpFindPath = oldNow, oldFind }()
++
++	src := &net.UDPAddr{IP: net.IPv4(198, 18, 0, 1), Port: 50000}
++	key := func(dst string, tp C.Type) string {
++		m := &C.Metadata{NetWork: C.UDP, Type: tp, SrcIP: netip.MustParseAddr("198.18.0.1"), SrcPort: 50000,
++			DstIP: netip.MustParseAddr(dst), DstPort: 3478}
++		return udpSessionKey(C.NewPacketAdapter(sessionTestPacket{src}, m), m)
++	}
++
++	local, public := key("10.1.2.3", C.TUN), key("203.0.113.9", C.TUN)
++	if local == public {
++		t.Fatal("local and public destinations share a session")
++	}
++	if public != key("198.51.100.7", C.TUN) {
++		t.Fatal("two public destinations of one socket must share a session (NAT mapping)")
++	}
++	if key("10.1.2.3", C.SOCKS5) != key("203.0.113.9", C.SOCKS5) {
++		t.Fatal("other listeners must keep the upstream key")
++	}
++
++	now = now.Add(5 * time.Second)
++	if public != key("203.0.113.9", C.TUN) {
++		t.Fatal("same owner after a silence must keep the session")
++	}
++	now = now.Add(5 * time.Second)
++	path = "/Applications/B.app/Contents/MacOS/B"
++	if public == key("203.0.113.9", C.TUN) {
++		t.Fatal("a new owner of the port must not reuse the session")
++	}
++}
+-- 
+2.54.0 (Apple Git-157)
+

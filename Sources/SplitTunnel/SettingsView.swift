@@ -386,7 +386,7 @@ private struct ProtectionPane: View {
                 }
                 Toggle(isOn: binding(\.quitAppsWhenUnprotected)) {
                     Text("Keep selected apps closed when they would not be protected")
-                    Text("Only in \"only the selected apps\" mode, for the moment the tunnel engine fails and the firewall is lifted.")
+                    Text("Only in \"only the selected apps\" mode: when the firewall is lifted or cannot be enabled, or when a copy runs from another folder.")
                 }
                 .disabled(model.settings.mode != .onlySelected)
                 Toggle(isOn: Binding(get: { model.settings.failOpenAfterSeconds > 0 },
@@ -415,8 +415,8 @@ private struct ProtectionPane: View {
                 if let r = model.leakTest {
                     ForEach(r.checks) { c in
                         HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: c.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                .foregroundStyle(c.ok ? .green : .red)
+                            Image(systemName: c.outcome == .passed ? "checkmark.circle.fill" : c.outcome == .failed ? "xmark.octagon.fill" : "questionmark.circle.fill")
+                                .foregroundStyle(c.outcome == .passed ? .green : c.outcome == .failed ? .red : .orange)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(c.title)
                                 Text(c.detail).font(.caption).foregroundStyle(.secondary)
@@ -432,7 +432,7 @@ private struct ProtectionPane: View {
                 LabeledContent {
                     Button("Copy command") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString("sudo /sbin/pfctl -a \(Paths.pfAnchor) -F all", forType: .string)
+                        NSPasteboard.general.setString(Paths.emergencyCommand, forType: .string)
                     }
                 } label: {
                     Text("Emergency off")

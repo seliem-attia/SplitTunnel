@@ -11,6 +11,27 @@ public enum MihomoConfig {
     public static let restGroup = "Rest"
     public static let testURL = "https://cp.cloudflare.com/generate_204"
 
+    /// Server names get a prefix inside the engine, so a file called "VPN" or "DIRECT" cannot
+    /// clash with a group or a built-in proxy.
+    public static let serverPrefix = "wg-"
+    public static func proxyName(_ server: String) -> String { serverPrefix + server }
+    public static func serverName(_ proxy: String) -> String {
+        proxy.hasPrefix(serverPrefix) ? String(proxy.dropFirst(serverPrefix.count)) : proxy
+    }
+
+    /// Runs background downloads for all apps. The engine reports the app such a download
+    /// belongs to; if macOS does not say which, the rule for this path applies.
+    public static let downloadDaemon = "/usr/libexec/nsurlsessiond"
+
+    /// Names that belong to the local network or to the system itself: looked up with the
+    /// normal DNS server, which is the only one that knows them (or, for login pages of
+    /// hotel networks, the only one that answers).
+    static let localNames = [
+        "+.local", "+.lan", "+.home.arpa", "+.localdomain", "+.internal", "+.fritz.box",
+        "+.10.in-addr.arpa", "+.168.192.in-addr.arpa", "+.254.169.in-addr.arpa",
+    ] + (16...31).map { "+.\($0).172.in-addr.arpa" }
+    static let systemNames = ["time.apple.com", "+.ntp.org", "captive.apple.com", "+.msftconnecttest.com"]
+
     /// Private and special ranges that always stay on the local network.
     public static let localRanges = [
         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
@@ -20,15 +41,16 @@ public enum MihomoConfig {
     /// Escapes a path for a Go (RE2) regular expression.
     public static func regexEscape(_ s: String) -> String {
         var out = ""
-        for c in s {
-            if "\\.+*?()|[]{}^$".contains(c) { out.append("\\") }
-            out.append(c)
+        for c in s.unicodeScalars {
+            if "\\.+*?()|[]{}^$".unicodeScalars.contains(c) { out.append("\\") }
+            out.unicodeScalars.append(c)
         }
         return out
     }
 
     /// The rule list, in order. Exposed for tests and for the "rules" view in the app.
-    public static func rules(for settings: Settings) -> [String] {
+    public static func rules(for settings: Settings,
+                             resolve: (String) -> String? = AppEntry.realPath) -> [String] {
         let selectedTarget = settings.mode == .onlySelected ? vpnGroup : "DIRECT"
         let restTarget = settings.mode == .onlySelected ? "DIRECT" : restGroup
         var r: [String] = []
@@ -37,7 +59,13 @@ public enum MihomoConfig {
         // The leak probe always takes the VPN: the leak test sees what a protected app sees.
         r.append("PROCESS-PATH-REGEX,^\(regexEscape(Paths.probeBinary))$,\(vpnGroup)")
         for app in settings.apps {
-            r.append("PROCESS-PATH-REGEX,^\(regexEscape(app.pathPrefix)),\(selectedTarget)")
+            for prefix in app.pathPrefixes(resolve: resolve) {
+                r.append("PROCESS-PATH-REGEX,^\(regexEscape(prefix)),\(selectedTarget)")
+            }
+        }
+        // A background download nobody can be named for could be one of a selected app.
+        if settings.mode == .onlySelected && !settings.apps.isEmpty {
+            r.append("PROCESS-PATH-REGEX,^\(regexEscape(downloadDaemon))$,\(vpnGroup)")
         }
         // Socket already closed or owner unknown: the safe side is the tunnel.
         r.append("PROCESS-PATH-REGEX,^$,\(vpnGroup)")
@@ -64,14 +92,18 @@ public enum MihomoConfig {
         if tunnelDNS {
             // Resolve names for this server inside the tunnel, with the provider's DNS.
             p["remote-dns-resolve"] = true
-            p["dns"] = wg.dns.isEmpty ? ["1.1.1.1", "9.9.9.9"] : wg.dns
+            p["dns"] = dnsServers(wg)
         }
         return p
     }
 
+    static func dnsServers(_ wg: WireGuardConfig) -> [String] {
+        wg.dns.isEmpty ? ["1.1.1.1", "9.9.9.9"] : wg.dns
+    }
+
     public static func build(settings: Settings, servers: [(name: String, config: WireGuardConfig)],
                              secret: String) -> [String: Any] {
-        let names = servers.map(\.name)
+        let names = servers.map { proxyName($0.name) }
         var cfg: [String: Any] = [
             "mode": "rule",
             "log-level": "warning",
@@ -84,7 +116,7 @@ public enum MihomoConfig {
             "external-controller": "\(Paths.apiHost):\(Paths.apiPort)",
             "secret": secret,
             "profile": ["store-selected": false, "store-fake-ip": false],
-            "proxies": servers.map { proxy(name: $0.name, $0.config, tunnelDNS: settings.tunnelDNS) },
+            "proxies": servers.map { proxy(name: proxyName($0.name), $0.config, tunnelDNS: settings.tunnelDNS) },
         ]
 
         let hijack: [String] = settings.tunnelDNS ? ["any:53", "tcp://any:53"] : []
@@ -99,6 +131,12 @@ public enum MihomoConfig {
         ] as [String: Any]
 
         if settings.tunnelDNS {
+            // Other questions (TXT, SRV, MX, PTR ...) are answered by the VPN's DNS server, not
+            // by the router's: the engine cannot tell which app asked.
+            var vpnDNS: [String] = []
+            for s in servers.flatMap({ dnsServers($0.config) }) where !vpnDNS.contains(s) { vpnDNS.append(s) }
+            var policy: [String: Any] = [:]
+            for n in localNames + systemNames { policy[n] = ["system"] }
             // fake-ip: apps get a placeholder address, the real lookup happens when the
             // connection is made, through the tunnel (VPN) or the system resolver (DIRECT).
             cfg["dns"] = [
@@ -107,12 +145,12 @@ public enum MihomoConfig {
                 "ipv6": false,
                 "enhanced-mode": "fake-ip",
                 "fake-ip-range": "198.18.0.1/16",
-                "fake-ip-filter": [
-                    "+.local", "+.lan", "+.home.arpa", "+.localdomain",
-                    "time.apple.com", "+.ntp.org",
-                    "captive.apple.com", "+.msftconnecttest.com",
-                ],
-                "nameserver": ["system"],
+                "fake-ip-filter": localNames + systemNames,
+                "nameserver": vpnDNS.map { ($0.contains(":") ? "[\($0)]" : $0) + "#\(vpnGroup)" },
+                "nameserver-policy": policy,
+                // Connections of apps outside the VPN, and the address of the VPN server itself.
+                "direct-nameserver": ["system"],
+                "proxy-server-nameserver": ["system"],
                 "respect-rules": false,
             ] as [String: Any]
         } else {

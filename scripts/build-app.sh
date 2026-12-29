@@ -1,12 +1,13 @@
 #!/bin/bash
 # Builds dist/SplitTunnel.app: menu bar app + helper + patched mihomo + scripts.
-#   bash scripts/build-app.sh            (builds mihomo first if build/mihomo is missing)
+#   bash scripts/build-app.sh            (builds mihomo first if it is missing or its patches changed)
 # Signs ad hoc. For distribution sign with a Developer ID and notarize (see README).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 VERSION=$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/SplitTunnelCore/Paths.swift)
-[ -x build/mihomo ] || bash mihomo/build.sh
+STAMP="$(cat mihomo/COMMIT mihomo/build.sh mihomo/patches/*.patch | shasum -a 256)"
+[ -x build/mihomo ] && [ "$(cat build/mihomo.stamp 2>/dev/null)" = "$STAMP" ] || bash mihomo/build.sh
 
 swift build -c release --arch arm64 --arch x86_64 2>/dev/null || swift build -c release
 BIN="$(swift build -c release --show-bin-path 2>/dev/null)"
