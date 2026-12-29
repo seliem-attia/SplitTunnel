@@ -24,7 +24,7 @@ On macOS most VPN apps either tunnel everything or offer split tunneling that ca
 - Menu bar app plus a settings window, no Terminal needed. Drag apps and WireGuard files straight into it.
 - Two modes: only selected apps through the VPN, or all apps except the selected ones.
 - Kill switch per app: a pf firewall rule lets programs reach the internet only through the tunnel interface. The tunnel engine decides per app what goes through the VPN and what goes out normally. If the engine dies, nothing slips past.
-- Apps can be added while they are running; there is no special launcher.
+- Apps can be added while they are running; there is no special launcher. Adding or removing one ends only the connections of that app and of those inside the VPN; the rest of the Mac is not interrupted ("only selected" mode). Switching protection on or off, changing the mode, importing a server and updates do interrupt all connections for a second.
 - Several WireGuard servers: the fastest reachable one is picked automatically, or you pin one. The VPN group never falls back to your own connection.
 - DNS inside the tunnel (optional, on by default): names are resolved through the VPN for tunneled apps, not by your provider's resolver. If that ever stops working, the menu says so.
 - Notices when a selected app would slip through: started from another folder, renamed while running, or run by macOS from a temporary place. It is quit and the menu tells you why.

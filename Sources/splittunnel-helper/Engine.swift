@@ -86,6 +86,29 @@ final class Engine: @unchecked Sendable {
         return written && Shell.run(Paths.mihomoBinary, ["-t", "-d", Paths.mihomoDir, "-f", path]).code == 0
     }
 
+    private func writeConfig(settings: Settings, servers: [(name: String, config: WireGuardConfig)], secret: String) -> Bool {
+        do {
+            try FileManager.default.createDirectory(atPath: Paths.mihomoDir, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            let data = try MihomoConfig.render(MihomoConfig.build(settings: settings, servers: servers, secret: secret))
+            let fd = open(Paths.mihomoConfig, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+            guard fd >= 0 else { Log.write("cannot write mihomo config"); return false }
+            defer { close(fd) }
+            try UnixSocket.writeAll(fd, data)
+            return true
+        } catch {
+            Log.write("cannot write mihomo config: \(error)")
+            return false
+        }
+    }
+
+    /// Exchanges the rules of the running engine. The tunnel interface stays, so programs that
+    /// have nothing to do with the change keep their connections. True once the new rules apply.
+    func reload(settings: Settings, servers: [(name: String, config: WireGuardConfig)]) -> Bool {
+        guard running, writeConfig(settings: settings, servers: servers, secret: api.secret) else { return false }
+        return api.request("PUT", "/configs", body: ["path": Paths.mihomoConfig], timeout: 5).0 == 204
+    }
+
     /// Writes a fresh config with a new secret and starts mihomo.
     func start(settings: Settings, servers: [(name: String, config: WireGuardConfig)]) -> Bool {
         stop()
@@ -93,19 +116,7 @@ final class Engine: @unchecked Sendable {
         var bytes = [UInt8](repeating: 0, count: 16)
         arc4random_buf(&bytes, bytes.count)
         let secret = bytes.map { String(format: "%02x", $0) }.joined()
-        let cfg = MihomoConfig.build(settings: settings, servers: servers, secret: secret)
-        do {
-            try FileManager.default.createDirectory(atPath: Paths.mihomoDir, withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            let data = try MihomoConfig.render(cfg)
-            let fd = open(Paths.mihomoConfig, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
-            guard fd >= 0 else { Log.write("cannot write mihomo config"); return false }
-            try UnixSocket.writeAll(fd, data)
-            close(fd)
-        } catch {
-            Log.write("cannot write mihomo config: \(error)")
-            return false
-        }
+        guard writeConfig(settings: settings, servers: servers, secret: secret) else { return false }
         api.secret = secret
 
         rotateLog()

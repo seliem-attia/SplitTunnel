@@ -107,6 +107,11 @@ final class MihomoAPI: @unchecked Sendable {
         request("DELETE", "/connections").0 == 204
     }
 
+    /// Close one connection. Already gone is fine too.
+    func close(_ id: String) -> Bool {
+        [204, 404].contains(request("DELETE", "/connections/\(id)").0)
+    }
+
     func connections() -> [[String: Any]]? {
         let (code, obj) = request("GET", "/connections")
         guard code == 200 else { return nil }

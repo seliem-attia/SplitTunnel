@@ -92,6 +92,38 @@ final class Controller: @unchecked Sendable {
         if !failedOpen && !firewallFailed { publish(.connecting, message: nil) }
     }
 
+    /// Only the list of apps changed: exchange the rules without a restart, which would cut the
+    /// connections of every program on the Mac. Then end the connections that began under the
+    /// old rules: those of all selected apps, old and new, and everything inside the VPN.
+    /// Anything unexpected falls back to the restart.
+    private func appsChanged(from old: Settings) {
+        guard settings.enabled, !needsRestart, !failedOpen, !firewallFailed, engine.running, engine.api.healthy(),
+              engine.reload(settings: settings, servers: servers) else { rulesChanged(); return }
+        var both = settings
+        both.apps += old.apps
+        let matcher = AppMatcher(both)
+        var clean = false
+        if let open = engine.api.connections() {
+            clean = true
+            for c in open {
+                let path = ((c["metadata"] as? [String: Any])?["processPath"] as? String) ?? ""
+                let inVPN = ((c["chains"] as? [String]) ?? []).contains(MihomoConfig.vpnGroup)
+                guard inVPN || path.isEmpty || path == MihomoConfig.downloadDaemon || matcher.app(for: path) != nil else { continue }
+                if let id = c["id"] as? String, engine.api.close(id) { continue }
+                clean = false
+            }
+        }
+        if !clean && !engine.api.closeAll() { rulesChanged(); return }
+        Log.write("rules exchanged, engine kept running")
+        connBytes = [:]
+        sleep.reset(now: Date())
+        status.tunnelOK = nil
+        tunnelFails = 0
+        nextTunnelTest = Date()
+        publish(.connecting, message: nil)
+        wake.signal()
+    }
+
     func tick() {
         lock.lock()
         defer { lock.unlock() }
@@ -540,7 +572,7 @@ final class Controller: @unchecked Sendable {
             do { try persist() } catch { settings = old; return .failure("Cannot save settings: \(error)") }
             updateKillLoop()
             if needsEngineRestart(old, new) {
-                if new.enabled { rulesChanged() } else { wake.signal() }
+                if !new.enabled { wake.signal() } else if onlyAppsDiffer(old, new) { appsChanged(from: old) } else { rulesChanged() }
             }
             if old.tunnelDNS != new.tunnelDNS { dnsRedirectBroken = false; status.dnsThroughTunnel = nil }
             if old.fixedServer != new.fixedServer && engine.running {
@@ -604,6 +636,10 @@ final class Controller: @unchecked Sendable {
         }
         r.status = status
         return r
+    }
+
+    private func onlyAppsDiffer(_ a: Settings, _ b: Settings) -> Bool {
+        a.enabled && b.enabled && a.mode == .onlySelected && b.mode == .onlySelected && a.tunnelDNS == b.tunnelDNS
     }
 
     private func needsEngineRestart(_ a: Settings, _ b: Settings) -> Bool {
