@@ -1,0 +1,10 @@
+{
+  "mode": "only",
+  "apps": ["Safari", "/Applications/VLC.app"],
+  "servers": ["~/Downloads/wireguard/*.conf"],
+  "server": "auto",
+  "dns": true,
+  "quitApps": true,
+  "failOpenSeconds": 30,
+  "enabled": true
+}

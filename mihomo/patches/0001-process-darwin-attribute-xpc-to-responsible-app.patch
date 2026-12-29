@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Seliem Attia <258189334+seliem-attia@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 10:46:31 +0100
+Subject: [PATCH] process(darwin): attribute XPC services to the responsible
+ app
+
+WebKit and other frameworks open sockets from XPC services such as
+com.apple.WebKit.Networking. Report the app macOS lists as responsible
+for such a service, so PROCESS-PATH rules also match the web traffic of
+WebKit apps (Safari, Mail, apps with web views).
+---
+ component/process/process_darwin.go           | 21 +++++++++++++++++--
+ .../process/process_darwin_responsible.go     | 18 ++++++++++++++++
+ .../process_darwin_responsible_nocgo.go       |  5 +++++
+ 3 files changed, 42 insertions(+), 2 deletions(-)
+ create mode 100644 component/process/process_darwin_responsible.go
+ create mode 100644 component/process/process_darwin_responsible_nocgo.go
+
+diff --git a/component/process/process_darwin.go b/component/process/process_darwin.go
+index 0e5b144..134ae1e 100644
+--- a/component/process/process_darwin.go
++++ b/component/process/process_darwin.go
+@@ -92,13 +92,13 @@ func findProcessName(network string, ip netip.Addr, port int) (uint32, string, e
+ 		if ip == srcIP {
+ 			// xsocket_n.so_last_pid
+ 			pid := readNativeUint32(buf[so+68 : so+72])
+-			pp, err := getExecPathFromPID(pid)
++			pp, err := pathForPID(pid)
+ 			return 0, pp, err
+ 		}
+ 
+ 		// udp packet connection may be not equal with srcIP
+ 		if network == UDP && srcIP.IsUnspecified() && isIPv4 == srcIsIPv4 {
+-			fallbackUDPProcess, _ = getExecPathFromPID(readNativeUint32(buf[so+68 : so+72]))
++			fallbackUDPProcess, _ = pathForPID(readNativeUint32(buf[so+68 : so+72]))
+ 		}
+ 	}
+ 
+@@ -109,6 +109,23 @@ func findProcessName(network string, ip netip.Addr, port int) (uint32, string, e
+ 	return 0, "", ErrNotFound
+ }
+ 
++// pathForPID returns the executable path of pid. For an XPC service (for
++// example com.apple.WebKit.Networking, which carries the network traffic of
++// web views) it returns the app macOS lists as responsible for the service,
++// so PROCESS-PATH rules also match the web traffic of that app.
++func pathForPID(pid uint32) (string, error) {
++	pp, err := getExecPathFromPID(pid)
++	if err != nil || !strings.Contains(pp, ".xpc/Contents/MacOS/") {
++		return pp, err
++	}
++	if rp := responsiblePID(pid); rp != 0 && rp != pid {
++		if app, err := getExecPathFromPID(rp); err == nil && app != "" {
++			return app, nil
++		}
++	}
++	return pp, nil
++}
++
+ func getExecPathFromPID(pid uint32) (string, error) {
+ 	path, err := getExecPathFromProcInfo(pid)
+ 	if err == nil && path != "" {
+diff --git a/component/process/process_darwin_responsible.go b/component/process/process_darwin_responsible.go
+new file mode 100644
+index 0000000..6a1372f
+--- /dev/null
++++ b/component/process/process_darwin_responsible.go
+@@ -0,0 +1,18 @@
++//go:build darwin && cgo
++
++package process
++
++/*
++// Returns the pid of the app macOS lists as responsible for a process (the
++// same attribution Activity Monitor uses). Exported by libSystem.
++extern int responsibility_get_pid_responsible_for_pid(int pid);
++*/
++import "C"
++
++func responsiblePID(pid uint32) uint32 {
++	r := C.responsibility_get_pid_responsible_for_pid(C.int(pid))
++	if r <= 0 {
++		return 0
++	}
++	return uint32(r)
++}
+diff --git a/component/process/process_darwin_responsible_nocgo.go b/component/process/process_darwin_responsible_nocgo.go
+new file mode 100644
+index 0000000..07e9095
+--- /dev/null
++++ b/component/process/process_darwin_responsible_nocgo.go
+@@ -0,0 +1,5 @@
++//go:build darwin && !cgo
++
++package process
++
++func responsiblePID(pid uint32) uint32 { return 0 }
+-- 
+2.54.0 (Apple Git-157)
+
