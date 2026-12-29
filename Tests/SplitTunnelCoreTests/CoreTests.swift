@@ -415,3 +415,34 @@ private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2
     }
     for n in ["status", "leak_test", "list_servers", "read_logs"] { #expect(hint(n, "readOnlyHint") == true, "\(n)") }
 }
+
+/// Assistants ask several things at once: every question on the control socket gets its answer.
+@Test func socketAnswersManyAtOnce() throws {
+    let path = NSTemporaryDirectory() + "st-\(getpid()).sock"
+    let listener = try UnixSocket.listen(path: path, mode: 0o600)
+    defer { close(listener); unlink(path) }
+    Thread.detachNewThread {
+        while true {
+            let fd = accept(listener, nil, nil)
+            if fd < 0 { return }
+            Thread.detachNewThread {
+                autoreleasepool {
+                    defer { close(fd) }
+                    UnixSocket.setTimeout(fd, seconds: 5)
+                    guard let line = try? UnixSocket.readLine(fd),
+                          let req = try? HelperCoding.decoder().decode(HelperRequest.self, from: line),
+                          var data = try? HelperCoding.encoder().encode(HelperResponse(ok: true, error: req.name)) else { return }
+                    data.append(0x0A)
+                    try? UnixSocket.writeAll(fd, data)
+                }
+            }
+        }
+    }
+    let lock = NSLock()
+    var right = 0
+    DispatchQueue.concurrentPerform(iterations: 60) { i in
+        let r = try? UnixSocket.call(HelperRequest(.selectServer, name: "n\(i)"), path: path, timeout: 5)
+        if r?.error == "n\(i)" { lock.lock(); right += 1; lock.unlock() }
+    }
+    #expect(right == 60)
+}
