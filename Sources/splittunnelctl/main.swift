@@ -212,6 +212,14 @@ func loginItem(_ action: String) -> Bool {
     }
 }
 
+/// allowed, blocked (in System Settings), not asked or unknown.
+func notificationAccess() -> String {
+    guard let app = findAppBundle() else { return "unknown" }
+    let out = Shell.run(app.appendingPathComponent("Contents/MacOS/SplitTunnel").path, ["--notification-access"]).out
+    let first = out.split(separator: "\n").first.map(String.init) ?? ""
+    return ["allowed", "blocked", "not asked"].contains(first) ? first : "unknown"
+}
+
 func appPreference(_ key: String) -> Bool {
     CFPreferencesAppSynchronize(appID as CFString)
     return CFPreferencesCopyAppValue(key as CFString, appID as CFString) as? Bool ?? true
@@ -565,17 +573,20 @@ case "uninstall":
     print(runAsAdmin("/bin/bash '\(script)'", prompt: "SplitTunnel needs your password to remove its background service."))
 
 case "preferences":
-    struct Out: Encodable { let notifications: Bool; let startNotice: Bool; let openAtLogin: Bool }
-    let p = Out(notifications: appPreference("notifications"), startNotice: appPreference("startNotice"), openAtLogin: loginItem("status"))
+    struct Out: Encodable { let notifications: Bool; let startNotice: Bool; let openAtLogin: Bool; let macOSNotifications: String }
+    let p = Out(notifications: appPreference("notifications"), startNotice: appPreference("startNotice"), openAtLogin: loginItem("status"), macOSNotifications: notificationAccess())
     if json { printJSON(p) } else {
-        print("notifications\t\(p.notifications ? "on" : "off")\nstart-notice\t\(p.startNotice ? "on" : "off")\nopen-at-login\t\(p.openAtLogin ? "on" : "off")")
+        print("notifications\t\(p.notifications ? "on" : "off")\nstart-notice\t\(p.startNotice ? "on" : "off")\nopen-at-login\t\(p.openAtLogin ? "on" : "off")\nmacos-notifications\t\(p.macOSNotifications)")
     }
 
 case "logs":
     let count = min(max(args.compactMap { Int($0) }.first ?? 50, 1), 1000)
-    let file = args.contains("engine") ? Paths.mihomoLog : Paths.helperLog
-    let r = Shell.run("/usr/bin/tail", ["-n", String(count), file])
-    if r.code != 0 { fail("cannot read \(file)") }
+    if args.contains("engine") {
+        print(call(HelperRequest(.engineLog, lines: count)).text ?? "", terminator: "")
+        exit(0)
+    }
+    let r = Shell.run("/usr/bin/tail", ["-n", String(count), Paths.helperLog])
+    if r.code != 0 { fail("cannot read \(Paths.helperLog)") }
     print(r.out, terminator: "")
 
 case "mcp":

@@ -132,8 +132,8 @@ Before you do anything that can show the real IP (protection off, removing apps 
 
 ## Problems
 
-- `splittunnelctl doctor` explains the state and lists fixes. Logs: `/Library/Logs/SplitTunnel/helper.log` and
-  `mihomo.log`.
+- `splittunnelctl doctor` explains the state and lists fixes. Logs: `splittunnelctl logs` and
+  `splittunnelctl logs 50 engine`.
 - "No VPN server answers": wrong or expired WireGuard file, the same key in use on another device, or the provider
   blocks the network. Try another server file.
 - Another VPN reported as conflict: disconnect it.

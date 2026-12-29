@@ -74,6 +74,23 @@ final class Controller: @unchecked Sendable {
 
     // MARK: - Main loop
 
+    /// Wakes the main loop before its second is over.
+    let wake = DispatchSemaphore(value: 0)
+
+    /// Apps, mode or servers changed. The running engine still has the old rules: an app that was
+    /// just added would go online with the real IP until the restart. So it is stopped, with the
+    /// firewall closed, before the caller gets its answer; the main loop starts it with the new rules.
+    private func rulesChanged() {
+        needsRestart = true
+        defer { wake.signal() }
+        guard settings.enabled, !servers.isEmpty else { return }
+        if !failedOpen { closeFirewall(Date(), dnsRedirect: wantDNSRedirect) }
+        engine.stop()
+        status.tunnelOK = nil
+        tunnelFails = 0
+        if !failedOpen && !firewallFailed { publish(.connecting, message: nil) }
+    }
+
     func tick() {
         lock.lock()
         defer { lock.unlock() }
@@ -501,7 +518,9 @@ final class Controller: @unchecked Sendable {
             settings = new
             do { try persist() } catch { settings = old; return .failure("Cannot save settings: \(error)") }
             updateKillLoop()
-            if needsEngineRestart(old, new) && new.enabled { needsRestart = true }
+            if needsEngineRestart(old, new) {
+                if new.enabled { rulesChanged() } else { wake.signal() }
+            }
             if old.tunnelDNS != new.tunnelDNS { dnsRedirectBroken = false; status.dnsThroughTunnel = nil }
             if old.fixedServer != new.fixedServer && engine.running {
                 if new.fixedServer == nil { engine.api.clearFixed(MihomoConfig.vpnGroup) }
@@ -516,7 +535,7 @@ final class Controller: @unchecked Sendable {
             do {
                 let name = try ServerStore.importServer(name: req.name ?? "server", content: content)
                 servers = ServerStore.load()
-                needsRestart = true
+                rulesChanged()
                 Log.write("server imported: \(name)")
                 r.servers = ServerStore.list()
             } catch {
@@ -529,7 +548,7 @@ final class Controller: @unchecked Sendable {
                 settings.fixedServer = nil
                 try? persist()
             }
-            needsRestart = true
+            rulesChanged()
             Log.write("server removed: \(name)")
             r.servers = ServerStore.list()
         case .selectServer:
@@ -557,6 +576,8 @@ final class Controller: @unchecked Sendable {
                 engine.api.closeAll()
             }
             status.pausedUntil = nil
+        case .engineLog:
+            r.text = Shell.run("/usr/bin/tail", ["-n", String(min(max(req.lines ?? 50, 1), 1000)), Paths.mihomoLog]).out
         case .exitIP, .testServers:
             break
         }

@@ -130,7 +130,7 @@ Rules are evaluated in order: local network → selected apps → background dow
 Two things make a per-app VPN leak easily, so the engine is patched for them:
 
 - **UDP sockets talk to many addresses.** WebRTC and torrent programs often send their first packet to an address in the local network. Upstream mihomo decides once per socket, so everything after that packet would take the normal connection. SplitTunnel treats local and internet destinations separately and looks up the owner of the port again after a pause.
-- **Background downloads** are made by a macOS service (`nsurlsessiond`), not by the app. SplitTunnel asks macOS which app the download belongs to; if there is no answer, it takes the VPN as long as an app is selected in "only selected" mode.
+- **Background downloads** are made by a macOS service (`nsurlsessiond`), not by the app. SplitTunnel asks macOS which app the download belongs to; if there is no answer, it takes the VPN as long as an app is selected in "only selected" mode. In practice that means background downloads of your other apps use the VPN as well.
 
 ### WebKit apps
 

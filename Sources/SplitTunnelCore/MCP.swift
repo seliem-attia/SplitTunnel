@@ -156,7 +156,7 @@ public struct MCP {
              about: "auto for the fastest reachable server, or the name of one server.",
              effect: .changes, properties: ["name": string("auto or a name from list_servers.")], required: ["name"]) { a in Call(["use", try text(a, "name")]) },
         Tool(name: "preferences", title: "App preferences",
-             about: "Whether the menu bar app shows notifications and opens at login, as JSON.",
+             about: "Whether the menu bar app shows notifications and opens at login, and whether macOS allows its notifications (macOSNotifications: allowed, blocked, not asked), as JSON.",
              effect: .reads) { _ in Call(["preferences", "--json"]) },
         Tool(name: "change_setting", title: "Change a setting",
              about: "dns (on/off, recommended on), quit-apps (on/off, recommended on), fail-open (never, or 10 to 600 seconds; recommended never), notifications (on/off, all of them), start-notice (on/off, confirms protection when a selected app starts), open-at-login (on/off).",

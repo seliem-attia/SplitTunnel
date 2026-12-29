@@ -112,7 +112,7 @@ for sig in [SIGTERM, SIGINT, SIGHUP] {
 Thread.detachNewThread {
     while true {
         autoreleasepool { controller.tick() }
-        usleep(1_000_000)
+        _ = controller.wake.wait(timeout: .now() + 1)
     }
 }
 

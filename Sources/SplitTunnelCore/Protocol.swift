@@ -6,6 +6,8 @@ public struct HelperRequest: Codable, Sendable {
         case status, getSettings, setSettings
         case listServers, importServer, removeServer, selectServer
         case pause, resume, exitIP, testServers
+        /// Last lines of the engine log; the file itself is only readable for root.
+        case engineLog
     }
 
     public var command: Command
@@ -13,14 +15,16 @@ public struct HelperRequest: Codable, Sendable {
     public var name: String?
     public var content: String?
     public var minutes: Int?
+    public var lines: Int?
 
     public init(_ command: Command, settings: Settings? = nil, name: String? = nil,
-                content: String? = nil, minutes: Int? = nil) {
+                content: String? = nil, minutes: Int? = nil, lines: Int? = nil) {
         self.command = command
         self.settings = settings
         self.name = name
         self.content = content
         self.minutes = minutes
+        self.lines = lines
     }
 }
 
@@ -32,6 +36,7 @@ public struct HelperResponse: Codable, Sendable {
     public var servers: [ServerInfo]?
     public var exitIP: String?
     public var delays: [String: Int]?
+    public var text: String?
 
     public init(ok: Bool = true, error: String? = nil) {
         self.ok = ok
