@@ -468,24 +468,17 @@ private struct AboutPane: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: "checkmark.shield.fill")
-                .font(.system(size: 52))
-                .foregroundStyle(.green.gradient)
-                .padding(.top, 30)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 72, height: 72)
+                .padding(.top, 24)
             Text("SplitTunnel").font(.title.bold())
             Text("Split tunneling with a kill switch, per app.").foregroundStyle(.secondary)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                GridRow {
-                    Text("App").foregroundStyle(.secondary)
-                    Text(model.bundledHelperVersion)
-                }
-                GridRow {
-                    Text("Helper").foregroundStyle(.secondary)
-                    Text(model.helperVersion ?? "not installed")
-                }
-            }
-            .font(.callout)
-            .padding(.top, 6)
+            // App and helper are one product: one version. The helper is only mentioned
+            // while it still has to catch up with the app.
+            Text(String(format: L("Version %@"), model.bundledHelperVersion))
+                .font(.callout)
+                .padding(.top, 6)
             if model.helperOutdated {
                 UpdateBanner(model: model).frame(maxWidth: 320)
             }
