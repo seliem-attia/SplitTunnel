@@ -51,15 +51,18 @@ struct MenuView: View {
         HStack(alignment: .center, spacing: 12) {
             ShieldView(look: model.shieldLook,
                        traffic: (model.status?.vpnRateDown ?? 0) + (model.status?.vpnRateUp ?? 0) > 20_000,
-                       scanning: model.leakTestRunning, frozenAt: model.frozenAnimation)
+                       scanning: model.leakTestRunning, asleep: model.status?.sleeping == true, frozenAt: model.frozenAnimation)
                 .frame(width: 58, height: 58)
             VStack(alignment: .leading, spacing: 3) {
                 Text(model.stateText).font(.title3.weight(.semibold))
                 if let st = model.status {
-                    if let server = st.currentServer, st.state != .off {
+                    if st.sleeping == true {
+                        Text(L("The VPN sleeps until a selected app starts."))
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else if let server = st.currentServer, st.state != .off {
                         Text(String(format: L("Server: %@"), server)).font(.caption).foregroundStyle(.secondary)
                     }
-                    if st.state == .protected || st.vpnRateDown > 0 {
+                    if (st.state == .protected && st.sleeping != true) || st.vpnRateDown > 0 {
                         HStack(spacing: 8) {
                             Label(formatBytes(st.vpnRateDown) + "/s", systemImage: "arrow.down")
                             Label(formatBytes(st.vpnRateUp) + "/s", systemImage: "arrow.up")

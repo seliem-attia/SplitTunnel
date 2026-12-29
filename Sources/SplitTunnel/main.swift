@@ -104,15 +104,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         settingsWindow = nil
     }
 
+    /// Title bar and tab bar are one surface, without a line between them.
+    static func makeSettingsWindow(_ view: some View) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = "SplitTunnel Settings"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
+        window.isReleasedWhenClosed = false
+        return window
+    }
+
     func showSettings() {
         model.checkNotificationPermission()
         model.refreshLoginItem()   // may have been changed with splittunnelctl
         if settingsWindow == nil {
-            let hosting = NSHostingController(rootView: SettingsView(model: model))
-            let window = NSWindow(contentViewController: hosting)
-            window.title = "SplitTunnel Settings"
-            window.styleMask = [.titled, .closable, .miniaturizable]
-            window.isReleasedWhenClosed = false
+            let window = Self.makeSettingsWindow(SettingsView(model: model))
             window.setFrameAutosaveName("SplitTunnelSettings")
             if !window.setFrameUsingName("SplitTunnelSettings") { window.center() }
             window.delegate = self

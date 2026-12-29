@@ -92,6 +92,9 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     /// the list, or missing there. Ready to show. Optional like every field added later: after
     /// an update the app must still understand the older helper, or it cannot update it.
     public var appProblems: [String]? = nil
+    /// Nobody uses the VPN: the connection to the server sleeps until a selected app starts.
+    /// The state stays `protected`, the rules and the firewall are active.
+    public var sleeping: Bool? = nil
     public var engineRunning: Bool = false
     public var firewallActive: Bool = false
     public var tunnelOK: Bool? = nil

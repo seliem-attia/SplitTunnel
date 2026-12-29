@@ -36,6 +36,10 @@ The helper takes commands only from root and from the user logged in at the scre
 
 The installer adds the root-owned mihomo to the allow list of the macOS application firewall (`socketfilterfw`), because it accepts the connections the tunnel interface hands it; the uninstaller removes the entry. The mihomo controller listens on `127.0.0.1:9097` with a random secret that changes on every engine start. A SOCKS listener on `127.0.0.1:17990` exits through the VPN and is used for the exit IP check.
 
+### Sleeping VPN connection
+
+In "only selected" mode the helper stops its tunnel tests when no selected app has run and nothing has used the VPN for two minutes, and WireGuard is configured without a steady keepalive, so nothing is sent to the VPN server. The tunnel interface, the per-app rules and the firewall stay loaded: traffic of a selected app can still only go into the tunnel, where it starts a new WireGuard handshake. "Ready" in the menu means exactly this. Single requests can wake the connection for a moment without a selected app, for example background downloads macOS names no app for and unusual DNS questions (TXT, SRV, MX). In "all except selected" mode the connection never sleeps.
+
 ## Checking it yourself
 
 The leak test (menu, Settings → Protection, or `splittunnelctl leaktest`) runs a small probe program, `splittunnel-probe`, that the engine always routes through the VPN. It shows what a protected app reveals: the IP a web server sees, the IP a STUN server (WebRTC) sees, whether IPv6 gets out, whether name lookups are answered inside the tunnel, whether your selected apps are recognised, and whether TCP, UDP or ping bound directly to Wi-Fi/Ethernet get past the firewall. It also checks the IP of the other apps. No admin rights needed; nothing is sent anywhere except these test connections (ipify.org, icanhazip.com, Cloudflare/Google STUN, OpenDNS/Quad9, 1.1.1.1).

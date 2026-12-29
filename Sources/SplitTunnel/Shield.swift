@@ -336,6 +336,8 @@ struct ShieldView: View {
     let look: ShieldArt.Look
     var traffic = false
     var scanning = false
+    /// Nothing travels while the VPN sleeps, so nothing moves.
+    var asleep = false
     /// Fixed time for screenshots.
     var frozenAt: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -347,7 +349,8 @@ struct ShieldView: View {
     }
 
     var body: some View {
-        let still = reduceMotion || frozenAt != nil
+        let resting = reduceMotion || (asleep && !scanning)
+        let still = resting || frozenAt != nil
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still || !(look.moves || scanning))) { tl in
             Canvas { context, size in
                 let now = tl.date
@@ -356,7 +359,7 @@ struct ShieldView: View {
                                          sinceChange: max(0, now.timeIntervalSince(change.at)),
                                          time: frozenAt ?? now.timeIntervalSinceReferenceDate,
                                          traffic: traffic, scanning: scanning,
-                                         animated: !reduceMotion),
+                                         animated: !resting),
                                    in: cg, rect: CGRect(origin: .zero, size: size))
                 }
             }

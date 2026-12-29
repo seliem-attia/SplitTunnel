@@ -44,6 +44,13 @@ public enum Processes {
         return names.sorted()
     }
 
+    /// Is any process of a selected app running?
+    public static func selectedRunning(_ settings: Settings) -> Bool {
+        guard !settings.apps.isEmpty else { return false }
+        let matcher = AppMatcher(settings)
+        return allPIDs().contains { pid in path(of: pid).map { matcher.app(for: $0) != nil } ?? false }
+    }
+
     /// Ends a process of a normal user account; system processes are never touched.
     @discardableResult
     public static func quit(_ pid: pid_t) -> Bool {

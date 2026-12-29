@@ -20,7 +20,7 @@ Afterwards offer to connect the MCP server, so the user's assistant can control 
   `Sources/SplitTunnelCore/MCP.swift`. Mark tools that can show the real IP or delete data as `.weakens`.
 - Look: colors and own controls live in `Sources/SplitTunnel/Style.swift` and `Shield.swift`; switches, menus, tables and
   dialogs stay standard macOS controls.
-- `swift build`, `swift test` (if a macro plugin fails right after a clean build, run it again).
+- `swift build`, `swift test`. If it says that the plugin for `TestingMacros` was not found: `swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing`.
 - `bash scripts/build-app.sh` builds `dist/SplitTunnel.app` (first run builds mihomo with Go).
 - Never replace the installed app while it runs: quit it, then copy.
 - App and helper share one version (`Sources/SplitTunnelCore/Paths.swift`). A newer app updates its helper on start.

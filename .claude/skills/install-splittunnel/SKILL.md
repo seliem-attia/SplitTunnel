@@ -109,6 +109,9 @@ switches protection on and waits until the tunnel is up. Single steps are possib
 splittunnelctl leaktest
 ```
 
+`protected, VPN connection asleep` in the status (JSON: `"sleeping": true`) is normal: no selected app is running. It wakes by
+itself, and the leak test wakes it too.
+
 Every check must say PASS: VPN exit, what a protected app reveals (web, WebRTC/UDP, IPv6, DNS), the firewall, the IP of
 the other apps, and whether the selected apps are recognised. `FAIL` is a problem to solve before the user relies on it.
 `????` means a check got no answer: wait a moment and run the test again, and do not report it as passed. Show the user the result in one

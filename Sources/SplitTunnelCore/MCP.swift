@@ -81,7 +81,7 @@ public struct MCP {
 
     static let tools: [Tool] = [
         Tool(name: "status", title: "Status",
-             about: "Protection state, server in use, mode, selected apps, their connections through the VPN and all settings, as JSON.",
+             about: "Protection state, server in use, mode, selected apps, their connections through the VPN and all settings, as JSON. sleeping: true is fine: no selected app runs, the VPN connection wakes by itself.",
              effect: .reads) { _ in Call(["status", "--json"]) },
         Tool(name: "doctor", title: "Find problems",
              about: "Checks the installation and explains every problem together with its fix.",

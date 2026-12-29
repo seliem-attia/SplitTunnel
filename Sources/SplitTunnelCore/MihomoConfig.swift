@@ -73,7 +73,7 @@ public enum MihomoConfig {
         return r
     }
 
-    public static func proxy(name: String, _ wg: WireGuardConfig, tunnelDNS: Bool) -> [String: Any] {
+    public static func proxy(name: String, _ wg: WireGuardConfig, tunnelDNS: Bool, maySleep: Bool) -> [String: Any] {
         var p: [String: Any] = [
             "name": name,
             "type": "wireguard",
@@ -85,8 +85,11 @@ public enum MihomoConfig {
             "allowed-ips": ["0.0.0.0/0", "::/0"],
             "udp": true,
             "mtu": wg.mtu ?? 1420,
-            "persistent-keepalive": wg.keepalive ?? 25,
         ]
+        // A steady keepalive would hold the connection to the server open day and night. Without
+        // it WireGuard is silent when nobody sends; open TCP connections of the apps are kept
+        // alive by the engine itself.
+        if !maySleep { p["persistent-keepalive"] = wg.keepalive ?? 25 }
         if let v6 = wg.addressV6 { p["ipv6"] = v6 }
         if let psk = wg.presharedKey { p["pre-shared-key"] = psk }
         if tunnelDNS {
@@ -104,6 +107,7 @@ public enum MihomoConfig {
     public static func build(settings: Settings, servers: [(name: String, config: WireGuardConfig)],
                              secret: String) -> [String: Any] {
         let names = servers.map { proxyName($0.name) }
+        let maySleep = settings.mode == .onlySelected
         var cfg: [String: Any] = [
             "mode": "rule",
             "log-level": "warning",
@@ -116,7 +120,7 @@ public enum MihomoConfig {
             "external-controller": "\(Paths.apiHost):\(Paths.apiPort)",
             "secret": secret,
             "profile": ["store-selected": false, "store-fake-ip": false],
-            "proxies": servers.map { proxy(name: proxyName($0.name), $0.config, tunnelDNS: settings.tunnelDNS) },
+            "proxies": servers.map { proxy(name: proxyName($0.name), $0.config, tunnelDNS: settings.tunnelDNS, maySleep: maySleep) },
         ]
 
         let hijack: [String] = settings.tunnelDNS ? ["any:53", "tcp://any:53"] : []
@@ -163,7 +167,8 @@ public enum MihomoConfig {
             "url": testURL,
             "interval": 300,
             "timeout": 5000,
-            "lazy": false,
+            // Lazy: no tests of its own while nobody uses the group.
+            "lazy": maySleep,
         ]
         if names.count > 1 {
             // Fastest reachable server; switch only if another one is clearly faster.

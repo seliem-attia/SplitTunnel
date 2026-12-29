@@ -384,7 +384,7 @@ final class AppModel: ObservableObject {
         lastStartNotice[path] = Date()
         Task {
             for _ in 0..<10 {
-                if let st = status, helperReachable, st.state == .protected, Date().timeIntervalSince(st.updated) < 10 {
+                if let st = status, helperReachable, st.state == .protected, st.sleeping != true, Date().timeIntervalSince(st.updated) < 10 {
                     notify(title: String(format: L("%@ is protected"), app.name),
                            body: String(format: L("VPN active via %@. Connections past the VPN are blocked."), st.currentServer ?? "?"))
                     return
@@ -439,6 +439,7 @@ final class AppModel: ObservableObject {
         if let vpn = st.foreignVPN { return String(format: L("Another VPN (%@) is connected. Disconnect it, two VPNs at once do not work."), vpn) }
         if let msg = st.message { return L(msg) }
         if let until = st.pausedUntil { return String(format: L("Paused until %@"), until.formatted(date: .omitted, time: .shortened)) }
+        if st.sleeping == true { return L("The VPN sleeps until a selected app starts.") }
         if st.state == .protected, let server = st.currentServer {
             return String(format: L("Server: %@"), server) + " · " + String(format: L("%@ total"), formatBytes(st.vpnBytes))
         }
@@ -452,7 +453,7 @@ final class AppModel: ObservableObject {
         switch st.state {
         case .off: return L("Protection off")
         case .needsServer: return L("No server imported")
-        case .protected: return L("Protected")
+        case .protected: return st.sleeping == true ? L("Ready") : L("Protected")
         case .connecting: return L("Connecting …")
         case .degraded: return L("VPN not reachable")
         case .failedOpen: return L("Tunnel engine stopped")

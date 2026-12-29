@@ -28,6 +28,7 @@ On macOS most VPN apps either tunnel everything or offer split tunneling that ca
 - Several WireGuard servers: the fastest reachable one is picked automatically, or you pin one. The VPN group never falls back to your own connection.
 - DNS inside the tunnel (optional, on by default): names are resolved through the VPN for tunneled apps, not by your provider's resolver. If that ever stops working, the menu says so.
 - Notices when a selected app would slip through: started from another folder, renamed while running, or run by macOS from a temporary place. It is quit and the menu tells you why.
+- Sleeps when unused ("only selected" mode): two minutes after the last selected app is closed, the connection to the VPN server goes quiet. It wakes with the first packet when you start one. Rules and firewall stay active all the time, so waking up opens no gap.
 - Self-healing: reconnects after sleep, restarts the engine if the tunnel stays dead while your own line works.
 - Fails closed: if the tunnel engine dies, the firewall stays shut until it is back. Optionally ("only selected" mode) the rest of the Mac can get its connection back after a set time, with the selected apps quit and kept closed. When you switch protection off yourself, apps are left alone.
 - "All except selected" mode: fails closed. A 10-minute pause helps with hotel and train login pages.

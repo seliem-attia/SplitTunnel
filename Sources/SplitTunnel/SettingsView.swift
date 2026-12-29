@@ -45,14 +45,25 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        TabView(selection: $tab.value) {
-            ForEach(SettingsTab.allCases) { t in
-                SettingsPane(tab: t, model: model)
-                    .tabItem { Label(t.title, systemImage: t.symbol) }
-                    .tag(t)
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(SettingsTab.allCases) { t in
+                    Button { tab.value = t } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: t.symbol).font(.system(size: 18)).frame(height: 22)
+                            Text(t.title).font(.system(size: 11, weight: .medium))
+                        }
+                    }
+                    .buttonStyle(TabButton(selected: tab.value == t))
+                    .accessibilityAddTraits(tab.value == t ? .isSelected : [])
+                }
             }
+            .padding(.top, 2).padding(.bottom, 10)
+            .frame(maxWidth: .infinity)
+            Divider()
+            SettingsPane(tab: tab.value, model: model)
         }
-        .frame(width: 560, height: 560)
+        .frame(width: 560, height: 600)
         .tint(Brand.accent)
         .disabled(model.busy)
     }
@@ -138,7 +149,7 @@ private struct GeneralPane: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    ShieldView(look: model.shieldLook, scanning: model.leakTestRunning, frozenAt: model.frozenAnimation)
+                    ShieldView(look: model.shieldLook, scanning: model.leakTestRunning, asleep: model.status?.sleeping == true, frozenAt: model.frozenAnimation)
                         .frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.stateText).font(.headline)
@@ -316,7 +327,7 @@ private struct ServersPane: View {
             .padding(.bottom, 10)
             Table(model.servers, selection: $selection.value) {
                 TableColumn("") { s in
-                    if model.status?.currentServer == s.name && model.status?.state == .protected {
+                    if model.status?.currentServer == s.name && model.status?.state == .protected && model.status?.sleeping != true {
                         Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.green)
                             .help("In use")
                     }

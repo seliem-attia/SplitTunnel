@@ -446,3 +446,42 @@ private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2
     }
     #expect(right == 60)
 }
+
+@Test func vpnSleepsOnlyWhenUnusedAndTested() {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    var s = SleepTimer(now: t0)
+    #expect(s.update(inUse: false, ready: true, now: t0 + 119) == .none)
+    // An open problem keeps it awake, so it is found and reported.
+    #expect(s.update(inUse: false, ready: false, now: t0 + 500) == .none)
+    #expect(s.update(inUse: false, ready: true, now: t0 + 501) == .fellAsleep)
+    #expect(s.asleep)
+    #expect(s.update(inUse: false, ready: true, now: t0 + 502) == .none)
+    #expect(s.update(inUse: true, ready: true, now: t0 + 503) == .wokeUp)
+    #expect(!s.asleep)
+    // Counts again from the last use, also after the clock was set back.
+    #expect(s.update(inUse: false, ready: true, now: t0 + 600) == .none)
+    #expect(s.update(inUse: false, ready: true, now: t0 + 100) == .none)
+    #expect(s.update(inUse: false, ready: true, now: t0 + 219) == .none)
+    #expect(s.update(inUse: false, ready: true, now: t0 + 220) == .fellAsleep)
+    s.reset(now: t0 + 300)
+    #expect(!s.asleep)
+}
+
+@Test func nothingKeepsTheConnectionBusyWhenItMaySleep() throws {
+    let wg = try WireGuardConfig.parse(sample)
+    var s = Settings()
+    s.enabled = true
+    s.apps = [AppEntry(name: "Foo", path: "/Applications/Foo.app")]
+    func parts(_ s: Settings) -> (proxy: [String: Any], group: [String: Any], rules: [String]) {
+        let cfg = MihomoConfig.build(settings: s, servers: [("a", wg), ("b", wg)], secret: "x")
+        return ((cfg["proxies"] as! [[String: Any]])[0], (cfg["proxy-groups"] as! [[String: Any]])[0], cfg["rules"] as! [String])
+    }
+    s.mode = .onlySelected
+    #expect(parts(s).proxy["persistent-keepalive"] == nil)
+    #expect(parts(s).group["lazy"] as? Bool == true)
+    // Asleep or not, the app is always sent into the tunnel.
+    #expect(parts(s).rules.contains { $0.contains("Foo") && $0.hasSuffix(",VPN") })
+    s.mode = .allExceptSelected
+    #expect(parts(s).proxy["persistent-keepalive"] as? Int == 25)
+    #expect(parts(s).group["lazy"] as? Bool == false)
+}

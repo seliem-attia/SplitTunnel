@@ -144,7 +144,7 @@ func describe(_ st: HelperStatus, _ s: Settings) -> String {
     switch st.state {
     case .off: state = "off"
     case .needsServer: state = "no VPN server imported"
-    case .protected: state = "protected"
+    case .protected: state = "protected" + (st.sleeping == true ? ", VPN connection asleep until a selected app starts" : "")
     case .connecting: state = "connecting (firewall closed, nothing leaks)"
     case .degraded: state = "VPN not reachable (firewall closed, nothing leaks)"
     case .noFirewall: state = "firewall not active, " + (s.mode == .onlySelected && s.quitAppsWhenUnprotected ? "selected apps are kept closed" : "apps could get past the VPN")

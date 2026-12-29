@@ -37,6 +37,7 @@ final class Controller: @unchecked Sendable {
     private var lastStats = Date.distantPast
     private var connBytes: [String: Int64] = [:]
     private var totalBytes: Int64 = 0
+    private var sleep = SleepTimer()
     // DNS redirect into the tunnel: checked after every engine start, switched off for this
     // run of the engine if lookups stop working (names then use the normal resolver).
     private var dnsRedirectBroken = false
@@ -148,6 +149,7 @@ final class Controller: @unchecked Sendable {
             }
             nextStart = now.addingTimeInterval(quickExits == 0 ? 0 : TimeInterval(1 << quickExits))
             needsRestart = false
+            sleep.reset(now: now)
             if engine.start(settings: settings, servers: servers) {
                 dnsCheckDue = true
                 dnsRedirectBroken = false
@@ -172,6 +174,7 @@ final class Controller: @unchecked Sendable {
                 dnsCheckDue = true
             }
             applySelections()
+            updateSleep(now)
             scheduleTunnelTest(now)
             scheduleDNSCheck()
             updateStats(now)
@@ -352,8 +355,25 @@ final class Controller: @unchecked Sendable {
         status.currentServer = api.now(of: MihomoConfig.vpnGroup)
     }
 
+    /// Lets the connection to the server sleep while no selected app runs and nothing uses it.
+    /// The tests stop then, they are the only traffic left. Nothing else changes.
+    private func updateSleep(_ now: Date) {
+        guard settings.mode == .onlySelected else { sleep.reset(now: now); return }
+        let running = Processes.selectedRunning(settings)
+        switch sleep.update(inUse: running || !connBytes.isEmpty, ready: status.tunnelOK == true, now: now) {
+        case .none: break
+        case .fellAsleep: Log.write("no selected app runs: VPN connection asleep")
+        case .wokeUp:
+            Log.write("VPN connection awake (\(running ? "selected app started" : "traffic"))")
+            nextTunnelTest = now
+            // Say "protected" again only after a fresh test. A stray background download is not
+            // worth a change of the icon.
+            if running { status.tunnelOK = nil; tunnelFails = 0 }
+        }
+    }
+
     private func scheduleTunnelTest(_ now: Date) {
-        guard !tunnelTestRunning, now >= nextTunnelTest else { return }
+        guard !sleep.asleep, !tunnelTestRunning, now >= nextTunnelTest else { return }
         tunnelTestRunning = true
         let api = engine.api
         Thread.detachNewThread { [weak self] in autoreleasepool {
@@ -473,6 +493,7 @@ final class Controller: @unchecked Sendable {
         status.state = state
         status.mode = settings.mode
         status.message = message
+        status.sleeping = state == .protected && sleep.asleep
         status.engineRunning = engine.running
         status.firewallActive = Firewall.on && !firewallFailed
         status.fixedServer = settings.fixedServer

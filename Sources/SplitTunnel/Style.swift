@@ -49,6 +49,20 @@ struct SoftButton: ButtonStyle {
     }
 }
 
+/// Icon and name in the bar on top of the settings window.
+struct TabButton: ButtonStyle {
+    let selected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(selected ? Brand.accent : Brand.quiet)
+            .frame(width: 84, height: 50)
+            .background(Brand.accent.opacity(selected ? 0.13 : (configuration.isPressed ? 0.07 : 0)),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
+    }
+}
+
 /// The two modes as cards. The picture says it all: which of the four apps go through the VPN.
 struct ModePicker: View {
     @ObservedObject var model: AppModel
@@ -139,7 +153,7 @@ struct ServerList: View {
 
     private func row(_ server: ServerInfo?, _ title: String) -> some View {
         let chosen = model.settings.fixedServer == server?.name
-        let inUse = server != nil && model.status?.currentServer == server?.name && model.settings.enabled
+        let inUse = server != nil && model.status?.currentServer == server?.name && model.settings.enabled && model.status?.sleeping != true
         return HStack(spacing: 8) {
             Button { if !chosen { model.selectServer(server?.name) } } label: {
                 HStack(spacing: 8) {

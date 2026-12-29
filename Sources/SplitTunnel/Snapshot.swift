@@ -15,10 +15,17 @@ enum Snapshot {
         _ = NSApplication.shared
         renderShield(to: dir.appendingPathComponent("shield.gif"))
         renderSheet(to: dir.appendingPathComponent("states.png"))
-        var shots: [(String, AnyView, Bool)] = examples().map { ($0.0, AnyView(MenuView(model: $0.1)), $0.2) }
+        let shots: [(String, AnyView, Bool)] = examples().map { ($0.0, AnyView(MenuView(model: $0.1)), $0.2) }
         let m = examples()[0].1
         for (i, t) in [SettingsTab.general, .apps, .servers, .protection, .about].enumerated() {
-            shots.append(("settings-\(i + 1)-\(t.rawValue)", AnyView(SettingsView(model: m, tab: t)), false))
+            // The real window with its title bar.
+            let window = AppDelegate.makeSettingsWindow(SettingsView(model: m, tab: t).environment(\.controlActiveState, .key))
+            window.appearance = NSAppearance(named: .aqua)
+            window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+            window.orderFrontRegardless()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+            if let frame = window.contentView?.superview { save(frame, background: window.backgroundColor, to: dir, "settings-\(i + 1)-\(t.rawValue)") }
+            window.orderOut(nil)
         }
         for (name, view, dark) in shots {
             let host = NSHostingView(rootView: view.environment(\.controlActiveState, .key))
@@ -33,24 +40,28 @@ enum Snapshot {
             window.orderFrontRegardless()
             host.layoutSubtreeIfNeeded()
             RunLoop.current.run(until: Date().addingTimeInterval(0.4))
-            guard let content = window.contentView,
-                  let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { continue }
-            content.cacheDisplay(in: content.bounds, to: rep)
-            // Paint the window background behind the view.
-            let out = NSImage(size: content.bounds.size)
-            out.lockFocus()
-            window.backgroundColor.setFill()
-            content.bounds.fill()
-            rep.draw(in: content.bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
-            out.unlockFocus()
-            if let tiff = out.tiffRepresentation,
-               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                try? png.write(to: dir.appendingPathComponent(name + ".png"))
-                print("wrote \(name).png")
-            }
+            save(host, background: window.backgroundColor, to: dir, name)
             window.orderOut(nil)
         }
         exit(0)
+    }
+
+    private static func save(_ view: NSView, background: NSColor, to dir: URL, _ name: String) {
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        // Paint the window background behind the view.
+        let out = NSImage(size: view.bounds.size)
+        out.lockFocus()
+        view.effectiveAppearance.performAsCurrentDrawingAppearance {
+            background.setFill()
+            view.bounds.fill()
+        }
+        rep.draw(in: view.bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+        out.unlockFocus()
+        guard let tiff = out.tiffRepresentation,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        try? png.write(to: dir.appendingPathComponent(name + ".png"))
+        print("wrote \(name).png")
     }
 
     /// The shield through its states as a looping GIF, drawn by the same code as in the app.
@@ -149,8 +160,14 @@ enum Snapshot {
             .init(title: L("Other apps use the normal connection"), detail: String(format: L("Not selected apps leave as %@."), "198.51.100.23"), ok: true),
             .init(title: L("Selected apps are recognised"), detail: String(format: L("%@: found, and no copy runs from another place."), "Safari, Mail"), ok: true),
         ])
+        var asleep = ok
+        asleep.sleeping = true
+        asleep.vpnApps = []
+        asleep.vpnRateDown = 0
+        asleep.vpnRateUp = 0
         let shots = [
             ("1-protected", m1, false),
+            ("6-asleep", AppModel(preview: asleep, settings: settings, servers: servers), false),
             ("2-degraded", AppModel(preview: degraded, settings: settings, servers: servers), false),
             ("3-all-except", AppModel(preview: ok, settings: allExcept, servers: servers), false),
             ("4-off", AppModel(preview: off, settings: offSettings, servers: servers), false),
