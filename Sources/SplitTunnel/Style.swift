@@ -11,6 +11,8 @@ enum Brand {
             ? NSColor(srgbRed: 0.20, green: 0.72, blue: 0.55, alpha: 1)
             : NSColor(srgbRed: 0.03, green: 0.49, blue: 0.43, alpha: 1)
     })
+    /// Gray for side actions. (.secondary would become a pale tint inside a button.)
+    static let quiet = Color(nsColor: .secondaryLabelColor)
     static let fill = LinearGradient(colors: [Color(red: 0.07, green: 0.55, blue: 0.44), Color(red: 0.02, green: 0.44, blue: 0.40)],
                                      startPoint: .top, endPoint: .bottom)
 }
@@ -160,7 +162,7 @@ struct ServerList: View {
             .accessibilityLabel(title + (inUse ? ", " + L("in use") : ""))
             .accessibilityAddTraits(chosen ? .isSelected : [])
             if let s = server {
-                Button { model.removeServer(s) } label: { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
+                Button { model.removeServer(s) } label: { Image(systemName: "minus.circle").foregroundStyle(Brand.quiet) }
                     .buttonStyle(.borderless)
                     .help(L("Remove server"))
                     .accessibilityLabel(L("Remove server") + " " + s.name)

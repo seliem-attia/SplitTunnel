@@ -213,12 +213,12 @@ struct MenuView: View {
             Button {
                 openSettings()
             } label: {
-                Label(L("Settings …"), systemImage: "gearshape").foregroundStyle(.secondary)
+                Label(L("Settings …"), systemImage: "gearshape").foregroundStyle(Brand.quiet)
             }
             .buttonStyle(.borderless)
             .font(.caption)
             Spacer()
-            Button { NSApp.terminate(nil) } label: { Text(L("Quit")).foregroundStyle(.secondary) }
+            Button { NSApp.terminate(nil) } label: { Text(L("Quit")).foregroundStyle(Brand.quiet) }
                 .buttonStyle(.borderless)
                 .font(.caption)
         }
@@ -296,7 +296,7 @@ struct AppRow: View {
                 }
             }
             Spacer()
-            Button { model.removeApp(app) } label: { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
+            Button { model.removeApp(app) } label: { Image(systemName: "minus.circle").foregroundStyle(Brand.quiet) }
                 .buttonStyle(.borderless)
                 .help(L("Remove from list"))
         }
