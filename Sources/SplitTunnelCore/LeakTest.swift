@@ -28,7 +28,7 @@ public enum LeakTest {
         public var summary: String { checks.filter { !$0.ok }.map(\.title).joined(separator: ", ").ifEmpty(L("All checks passed.")) }
     }
 
-    public static func run(mode: RoutingMode, enabled: Bool, vpnIP: String?) async -> Result {
+    public static func run(mode: RoutingMode, enabled: Bool, tunnelDNS: Bool, vpnIP: String?) async -> Result {
         var checks: [Check] = []
         guard enabled else {
             return Result(checks: [Check(title: L("Protection is off"), detail: L("Turn protection on and run the test again."), ok: false)])
@@ -38,7 +38,43 @@ public enum LeakTest {
                             detail: vpnIP.map { String(format: L("Tunneled traffic leaves as %@."), $0) } ?? L("No answer through the VPN."),
                             ok: vpnIP != nil))
 
-        // This app is never in the list, so its own traffic shows the "everything else" path.
+        // The probe is routed like a protected app: it shows what such an app reveals.
+        if let p = await runProbe() {
+            let web = p.httpsIP != nil && p.httpsIP == vpnIP
+            checks.append(Check(title: L("Protected apps leave through the VPN"),
+                                detail: p.httpsIP.map { String(format: L("A protected app is seen as %@."), $0) } ?? L("No answer."),
+                                ok: web))
+            let stunOK = p.stunIP == nil || p.stunIP == vpnIP
+            checks.append(Check(title: L("No WebRTC/UDP leak"),
+                                detail: p.stunIP.map { String(format: L("A STUN server (used by WebRTC) sees %@."), $0) }
+                                    ?? L("No STUN server answered; UDP could not be checked."),
+                                ok: stunOK))
+            checks.append(Check(title: L("No IPv6 leak"),
+                                detail: p.ipv6Connected ? L("An IPv6 connection to the internet went through.") : L("IPv6 to the internet is blocked."),
+                                ok: !p.ipv6Connected))
+            if tunnelDNS {
+                checks.append(Check(title: L("Name lookups stay inside the tunnel"),
+                                    detail: p.dnsThroughEngine ? L("Lookups are answered by SplitTunnel and resolved through the VPN.")
+                                        : L("Lookups reach the normal DNS server (router or provider). It sees which names are looked up, not your traffic."),
+                                    ok: p.dnsThroughEngine))
+            }
+            let iface = p.interface ?? "Wi-Fi/Ethernet"
+            var leaks: [String] = []
+            if p.boundTCPConnected { leaks.append("TCP") }
+            if p.boundUDPAnswered { leaks.append("UDP") }
+            if p.boundICMPAnswered { leaks.append("ping") }
+            checks.append(Check(title: L("Firewall blocks connections past the tunnel"),
+                                detail: leaks.isEmpty
+                                    ? String(format: L("Direct TCP, UDP and ping over %@ were refused."), iface)
+                                    : String(format: L("Went through directly over %@: %@."), iface, leaks.joined(separator: ", ")),
+                                ok: leaks.isEmpty))
+        } else {
+            let fw = await firewallProbe()
+            checks.append(Check(title: L("Firewall blocks connections past the tunnel"), detail: fw.detail, ok: fw.blocked))
+        }
+
+        // The caller (menu bar app or splittunnelctl) is never in the list: its own traffic
+        // shows the "everything else" path.
         let ownIP = await publicIP()
         switch mode {
         case .onlySelected:
@@ -52,12 +88,25 @@ public enum LeakTest {
                                 detail: ownIP.map { String(format: L("Not selected apps leave as %@."), $0) } ?? L("No answer."),
                                 ok: ok))
         }
-
-        // Bind to the physical interface past the tunnel: the firewall must refuse it.
-        let probe = await firewallProbe()
-        checks.append(Check(title: L("Firewall blocks connections past the tunnel"),
-                            detail: probe.detail, ok: probe.blocked))
         return Result(checks: checks)
+    }
+
+    /// Runs the installed probe; nil if the helper is older and has none.
+    public static func runProbe() async -> ProbeReport? {
+        guard FileManager.default.isExecutableFile(atPath: Paths.probeBinary) else { return nil }
+        return await withCheckedContinuation { cont in
+            DispatchQueue.global().async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: Paths.probeBinary)
+                let pipe = Pipe()
+                p.standardOutput = pipe
+                p.standardError = FileHandle.nullDevice
+                guard (try? p.run()) != nil else { cont.resume(returning: nil); return }
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                cont.resume(returning: try? JSONDecoder().decode(ProbeReport.self, from: data))
+            }
+        }
     }
 
     public static func publicIP() async -> String? {

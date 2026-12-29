@@ -88,8 +88,12 @@ enum Snapshot {
         let m1 = AppModel(preview: ok, settings: settings, servers: servers)
         m1.leakTest = LeakTest.Result(checks: [
             .init(title: L("VPN exit"), detail: String(format: L("Tunneled traffic leaves as %@."), "203.0.113.45"), ok: true),
+            .init(title: L("Protected apps leave through the VPN"), detail: String(format: L("A protected app is seen as %@."), "203.0.113.45"), ok: true),
+            .init(title: L("No WebRTC/UDP leak"), detail: String(format: L("A STUN server (used by WebRTC) sees %@."), "203.0.113.45"), ok: true),
+            .init(title: L("No IPv6 leak"), detail: L("IPv6 to the internet is blocked."), ok: true),
+            .init(title: L("Name lookups stay inside the tunnel"), detail: L("Lookups are answered by SplitTunnel and resolved through the VPN."), ok: true),
+            .init(title: L("Firewall blocks connections past the tunnel"), detail: String(format: L("Direct TCP, UDP and ping over %@ were refused."), "en0"), ok: true),
             .init(title: L("Other apps use the normal connection"), detail: String(format: L("Not selected apps leave as %@."), "198.51.100.23"), ok: true),
-            .init(title: L("Firewall blocks connections past the tunnel"), detail: String(format: L("A direct connection over %@ was refused."), "en0"), ok: true),
         ])
         return [
             ("1-protected", m1, false),

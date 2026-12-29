@@ -1,9 +1,0 @@
-# SplitTunnel firewall rules (pf anchor com.apple/260.SplitTunnel, loaded by the helper).
-# While protection is on, every program that is not root may reach the internet only
-# through the tunnel interface utun233. The tunnel engine (root) decides per app whether
-# a connection goes through the VPN or out of the normal connection. If the engine dies
-# or a program binds to Wi-Fi/Ethernet directly, its traffic is refused instead of leaking.
-# The local network stays reachable.
-table <splittunnel_local> const { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 127.0.0.0/8, 198.18.0.0/15, 224.0.0.0/4, 255.255.255.255 }
-block return out quick on ! utun233 inet proto { tcp, udp } from any to ! <splittunnel_local> user != 0
-block return out quick inet6 proto { tcp, udp } from any to 2000::/3 user != 0

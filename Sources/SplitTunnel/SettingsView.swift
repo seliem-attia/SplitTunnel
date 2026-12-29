@@ -391,13 +391,20 @@ private struct ProtectionPane: View {
                     Text("Only in \"only the selected apps\" mode, for the moment the tunnel engine fails and the firewall is lifted.")
                 }
                 .disabled(model.settings.mode != .onlySelected)
-                Stepper(value: Binding(get: { model.settings.failOpenAfterSeconds },
-                                       set: { v in var s = model.settings; s.failOpenAfterSeconds = v; model.save(s) }),
-                        in: 10...600, step: 10) {
-                    Text("Give the rest of the Mac its connection back after \(model.settings.failOpenAfterSeconds) s")
-                    Text("If the tunnel engine stays down. \"Everything except\" mode never does this.")
+                Toggle(isOn: Binding(get: { model.settings.failOpenAfterSeconds > 0 },
+                                     set: { on in var s = model.settings; s.failOpenAfterSeconds = on ? 60 : 0; model.save(s) })) {
+                    Text("Give the rest of the Mac its connection back if the tunnel engine fails")
+                    Text("Off (recommended): the firewall stays closed until the engine is back, nothing can leak. On: after the time below, the selected apps are quit and the rest of the Mac goes online normally.")
                 }
                 .disabled(model.settings.mode != .onlySelected)
+                if model.settings.failOpenAfterSeconds > 0 {
+                    Stepper(value: Binding(get: { model.settings.failOpenAfterSeconds },
+                                           set: { v in var s = model.settings; s.failOpenAfterSeconds = v; model.save(s) }),
+                            in: 10...600, step: 10) {
+                        Text("After \(model.settings.failOpenAfterSeconds) s")
+                    }
+                    .disabled(model.settings.mode != .onlySelected)
+                }
             }
             Section("Leak test") {
                 HStack {

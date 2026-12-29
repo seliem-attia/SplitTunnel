@@ -146,3 +146,42 @@ func settings(_ mode: RoutingMode) -> Settings {
     let back = try HelperCoding.decoder().decode(HelperResponse.self, from: data)
     #expect(back.status == st)
 }
+
+@Test func firewallRules() {
+    let plain = PFRules.render(dnsRedirect: false)
+    #expect(!plain.contains("route-to"))
+    #expect(plain.contains("block return out quick on ! utun233 inet proto { tcp, udp } from any to ! <splittunnel_local> user != 0"))
+    #expect(plain.contains("icmp-type echoreq"))
+    let dns = PFRules.render(dnsRedirect: true)
+    #expect(dns.contains("route-to (utun233 198.18.0.1)"))
+    // The DNS redirect must come before the general block rule (pf "quick": first match wins).
+    #expect(dns.range(of: "route-to")!.lowerBound < dns.range(of: "to ! <splittunnel_local> user != 0")!.lowerBound)
+}
+
+@Test func probeAlwaysTakesTheVPN() {
+    for mode in RoutingMode.allCases {
+        let r = MihomoConfig.rules(for: settings(mode))
+        let probe = "PROCESS-PATH-REGEX,^/Library/Application Support/SplitTunnel/bin/splittunnel-probe$,VPN"
+        #expect(r.contains(probe))
+        #expect(r.firstIndex(of: probe)! < r.firstIndex { $0.contains("VLC") }!)
+    }
+}
+
+@Test func failOpenSetting() {
+    var s = Settings()
+    #expect(s.failOpenAfterSeconds == 0)
+    #expect(s.validationError() == nil)
+    s.failOpenAfterSeconds = 5
+    #expect(s.validationError() != nil)
+    s.failOpenAfterSeconds = 60
+    #expect(s.validationError() == nil)
+}
+
+@Test func probeReportDNS() {
+    var p = ProbeReport()
+    #expect(!p.dnsThroughEngine)
+    p.dnsAddresses = ["198.18.0.7"]
+    #expect(p.dnsThroughEngine)
+    p.dnsAddresses = ["198.18.0.7", "93.184.216.34"]
+    #expect(!p.dnsThroughEngine)
+}

@@ -34,6 +34,8 @@ public enum MihomoConfig {
         var r: [String] = []
         // Local network first: printers, NAS, router stay reachable in both modes.
         for cidr in localRanges { r.append("IP-CIDR,\(cidr),DIRECT,no-resolve") }
+        // The leak probe always takes the VPN: the leak test sees what a protected app sees.
+        r.append("PROCESS-PATH-REGEX,^\(regexEscape(Paths.probeBinary))$,\(vpnGroup)")
         for app in settings.apps {
             r.append("PROCESS-PATH-REGEX,^\(regexEscape(app.pathPrefix)),\(selectedTarget)")
         }

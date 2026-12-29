@@ -24,6 +24,12 @@ final class Controller: @unchecked Sendable {
     private var lastStats = Date.distantPast
     private var connBytes: [String: Int64] = [:]
     private var totalBytes: Int64 = 0
+    // DNS redirect into the tunnel: checked after every engine start, switched off for this
+    // run of the engine if lookups stop working (names then use the normal resolver).
+    private var dnsRedirectBroken = false
+    private var dnsCheckDue = true
+    private var dnsCheckRunning = false
+    private var wantDNSRedirect: Bool { settings.tunnelDNS && !dnsRedirectBroken }
 
     // Tunables
     private let testInterval: TimeInterval = 60
@@ -61,8 +67,8 @@ final class Controller: @unchecked Sendable {
         }
 
         // Firewall first: nothing leaves outside the tunnel while the engine (re)starts.
-        if !failedOpen && !Firewall.active() {
-            if !Firewall.load() {
+        if !failedOpen && (!Firewall.active() || Firewall.loadedDNSRedirect != wantDNSRedirect) {
+            if !Firewall.load(dnsRedirect: wantDNSRedirect) {
                 enforceUnprotected()
                 publish(.degraded, message: "The firewall could not be enabled.")
                 return
@@ -74,6 +80,9 @@ final class Controller: @unchecked Sendable {
             if !engine.running && !needsRestart { Log.write("engine exited, restarting") }
             needsRestart = false
             if engine.start(settings: settings, servers: servers) {
+                dnsCheckDue = true
+                dnsRedirectBroken = false
+                status.dnsThroughTunnel = nil
                 tunnelFails = 0
                 status.tunnelOK = nil
                 nextTunnelTest = now.addingTimeInterval(4)
@@ -84,18 +93,20 @@ final class Controller: @unchecked Sendable {
         if healthy {
             unhealthySince = nil
             if failedOpen {
-                if Firewall.load() {
+                if Firewall.load(dnsRedirect: wantDNSRedirect) {
                     failedOpen = false
                     Log.write("engine back, firewall on again")
                 }
             }
             applySelections()
             scheduleTunnelTest(now)
+            scheduleDNSCheck()
             updateStats(now)
         } else {
             unhealthySince = unhealthySince ?? now
             let down = now.timeIntervalSince(unhealthySince!)
-            if settings.mode == .onlySelected && !failedOpen && down > TimeInterval(settings.failOpenAfterSeconds) {
+            if settings.mode == .onlySelected && settings.failOpenAfterSeconds > 0 && !failedOpen
+                && down > TimeInterval(settings.failOpenAfterSeconds) {
                 // Selected apps first, then give the rest of the Mac its connection back.
                 quitSelected(reason: "tunnel engine down")
                 Firewall.flush()
@@ -199,6 +210,39 @@ final class Controller: @unchecked Sendable {
             let ok = delays.values.contains { $0 > 0 }
             let line = ok ? true : Network.directLineWorks()
             self?.finishTunnelTest(ok: ok, directLineOK: line)
+        }
+    }
+
+    /// Looks up a fresh name through the system resolver. With the redirect working, the engine
+    /// answers with an address from its fake-ip range. No answer: lookups would be stuck, so
+    /// the redirect is dropped (fail safe for usability; addresses still only leave per rule).
+    private func scheduleDNSCheck() {
+        guard Firewall.loadedDNSRedirect, dnsCheckDue, !dnsCheckRunning else { return }
+        dnsCheckRunning = true
+        dnsCheckDue = false
+        Thread.detachNewThread { [weak self] in
+            let name = "dnscheck-\(UInt32.random(in: 100_000...999_999)).splittunnel.invalid"
+            var result: [String] = []
+            for _ in 0..<3 {
+                result = Network.lookup(name: name, timeout: 5)
+                if !result.isEmpty { break }
+            }
+            self?.finishDNSCheck(result)
+        }
+    }
+
+    private func finishDNSCheck(_ addresses: [String]) {
+        lock.lock()
+        defer { lock.unlock() }
+        dnsCheckRunning = false
+        let fake = addresses.contains { $0.hasPrefix("198.18.") || $0.hasPrefix("198.19.") }
+        if fake {
+            status.dnsThroughTunnel = true
+            Log.write("dns through tunnel ok")
+        } else {
+            status.dnsThroughTunnel = false
+            dnsRedirectBroken = true
+            Log.write("dns redirect gave \(addresses.isEmpty ? "no answer" : addresses.joined(separator: ",")): switched off until the next engine start")
         }
     }
 
@@ -320,6 +364,7 @@ final class Controller: @unchecked Sendable {
             chmod(Paths.settingsFile, 0o644)
             settings = new
             if needsEngineRestart(old, new) && new.enabled { needsRestart = true }
+            if old.tunnelDNS != new.tunnelDNS { dnsRedirectBroken = false; status.dnsThroughTunnel = nil }
             if old.fixedServer != new.fixedServer && engine.running {
                 if new.fixedServer == nil { engine.api.clearFixed(MihomoConfig.vpnGroup) }
             }

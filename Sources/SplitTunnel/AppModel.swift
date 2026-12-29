@@ -250,10 +250,11 @@ final class AppModel: ObservableObject {
         leakTest = nil
         let mode = settings.mode
         let enabled = settings.enabled
+        let tunnelDNS = settings.tunnelDNS
         Task {
             var vpnIP: String?
             if case .success(let r) = await Self.send(HelperRequest(.exitIP), timeout: 15) { vpnIP = r.exitIP }
-            let result = await LeakTest.run(mode: mode, enabled: enabled, vpnIP: vpnIP)
+            let result = await LeakTest.run(mode: mode, enabled: enabled, tunnelDNS: tunnelDNS, vpnIP: vpnIP)
             leakTest = result
             leakTestRunning = false
             notify(title: result.passed ? L("Leak test passed") : L("Leak test failed"), body: result.summary)

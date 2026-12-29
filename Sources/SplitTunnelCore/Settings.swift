@@ -44,8 +44,10 @@ public struct Settings: Codable, Equatable, Sendable {
     public var tunnelDNS: Bool = true
     /// "Only selected" mode: if the tunnel engine stays down this long, lift the firewall
     /// so the rest of the Mac gets back online (selected apps are quit first).
+    /// 0 = never (default): the firewall stays closed until the engine is back, so not even
+    /// a selected app started in the short moment before it is quit can leak.
     /// "All except selected" mode never lifts it on its own (fail closed).
-    public var failOpenAfterSeconds: Int = 30
+    public var failOpenAfterSeconds: Int = 0
 
     public init() {}
 
@@ -73,7 +75,9 @@ public struct Settings: Codable, Equatable, Sendable {
                 return "App path is too broad: \(app.path)"
             }
         }
-        if failOpenAfterSeconds < 10 { return "failOpenAfterSeconds must be at least 10" }
+        if failOpenAfterSeconds != 0 && !(10...3600).contains(failOpenAfterSeconds) {
+            return "failOpenAfterSeconds must be 0 (never) or 10 to 3600"
+        }
         return nil
     }
 

@@ -1,16 +1,18 @@
 import Foundation
 
 /// Fixed names and locations shared by the menu bar app, the helper and the scripts.
-/// Keep in sync with scripts/install-helper.sh and scripts/pf.anchor.
+/// Keep in sync with scripts/install-helper.sh.
 public enum Paths {
-    public static let version = "0.4.1"
+    public static let version = "0.5.0"
 
     /// Root-owned home of the helper: binaries, settings, WireGuard files, mihomo config.
     public static let supportDir = "/Library/Application Support/SplitTunnel"
     public static let binDir = supportDir + "/bin"
     public static let helperBinary = binDir + "/splittunnel-helper"
     public static let mihomoBinary = binDir + "/mihomo"
-    public static let anchorFile = binDir + "/pf.anchor"
+    public static let probeBinary = binDir + "/splittunnel-probe"
+    /// Generated firewall rules (see PFRules), root only.
+    public static let pfRulesFile = supportDir + "/pf.rules"
     public static let settingsFile = supportDir + "/settings.json"
     public static let serversDir = supportDir + "/servers"
     public static let mihomoDir = supportDir + "/mihomo"

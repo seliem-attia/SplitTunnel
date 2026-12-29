@@ -5,6 +5,6 @@
   "server": "auto",
   "dns": true,
   "quitApps": true,
-  "failOpenSeconds": 30,
+  "failOpenSeconds": 0,
   "enabled": true
 }

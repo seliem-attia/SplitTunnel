@@ -228,9 +228,14 @@ struct MenuView: View {
                             .foregroundStyle(c.ok ? .green : .red)
                         VStack(alignment: .leading) {
                             Text(c.title).font(.caption.bold())
-                            Text(c.detail).font(.caption).foregroundStyle(.secondary)
+                            // Details only where they matter: failures, and the two IPs.
+                            if !c.ok || c.title == L("VPN exit") || c.title.hasPrefix(L("Other apps")) {
+                                Text(c.detail).font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
+                    .help(c.detail)
                 }
             }
         }

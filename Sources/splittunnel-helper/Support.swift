@@ -139,8 +139,15 @@ final class MihomoAPI: @unchecked Sendable {
 enum Firewall {
     private static var token: String?
 
-    static func load() -> Bool {
-        guard Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-f", Paths.anchorFile]).code == 0 else { return false }
+    /// Rules currently loaded with the DNS redirect.
+    private(set) static var loadedDNSRedirect = false
+
+    static func load(dnsRedirect: Bool) -> Bool {
+        let rules = PFRules.render(dnsRedirect: dnsRedirect)
+        guard FileManager.default.createFile(atPath: Paths.pfRulesFile, contents: Data(rules.utf8),
+                                             attributes: [.posixPermissions: 0o600]) else { return false }
+        guard Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-f", Paths.pfRulesFile]).code == 0 else { return false }
+        loadedDNSRedirect = dnsRedirect
         if !enabled() {
             // -E takes a reference; released again with -X on shutdown.
             let r = Shell.run("/sbin/pfctl", ["-E"])
@@ -153,6 +160,7 @@ enum Firewall {
 
     static func flush() {
         Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-F", "all"])
+        loadedDNSRedirect = false
         if let t = token { Shell.run("/sbin/pfctl", ["-X", t]); token = nil }
     }
 
@@ -169,6 +177,34 @@ enum Firewall {
 }
 
 enum Network {
+    /// IPv4 addresses for a name through the system resolver, nil on timeout.
+    static func lookup(name: String, timeout: Int) -> [String] {
+        final class Box: @unchecked Sendable { var v: [String] = [] }
+        let box = Box()
+        let sem = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            var hints = addrinfo()
+            hints.ai_family = AF_INET
+            hints.ai_socktype = SOCK_STREAM
+            var res: UnsafeMutablePointer<addrinfo>?
+            if getaddrinfo(name, nil, &hints, &res) == 0, let first = res {
+                var cur: UnsafeMutablePointer<addrinfo>? = first
+                while let ai = cur {
+                    if let sa = ai.pointee.ai_addr {
+                        var sin = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
+                        var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+                        inet_ntop(AF_INET, &sin.sin_addr, &buf, socklen_t(buf.count))
+                        box.v.append(String(cString: buf))
+                    }
+                    cur = ai.pointee.ai_next
+                }
+                freeaddrinfo(first)
+            }
+            sem.signal()
+        }
+        return sem.wait(timeout: .now() + .seconds(timeout)) == .success ? box.v : []
+    }
+
     /// Interface of the default route that is not our tunnel (en0, en1, ...).
     static func physicalInterface() -> String? {
         let out = Shell.run("/usr/sbin/netstat", ["-rn", "-f", "inet"]).out

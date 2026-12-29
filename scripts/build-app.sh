@@ -20,13 +20,13 @@ cp "$BIN/SplitTunnel" "$APP/Contents/MacOS/SplitTunnel"
 cp -R Resources/en.lproj "$APP/Contents/Resources/"
 [ -f Resources/AppIcon.icns ] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 H="$APP/Contents/Resources/helper"
-cp "$BIN/splittunnel-helper" "$BIN/splittunnelctl" "$H/"
+cp "$BIN/splittunnel-helper" "$BIN/splittunnelctl" "$BIN/splittunnel-probe" "$H/"
 cp build/mihomo "$H/mihomo"
-cp scripts/pf.anchor scripts/install-helper.sh scripts/uninstall.sh "$H/"
+cp scripts/install-helper.sh scripts/uninstall.sh "$H/"
 chmod 755 "$H"/*
 
-codesign --force --sign - "$H/mihomo" "$H/splittunnel-helper" "$H/splittunnelctl"
-( cd "$H" && shasum -a 256 splittunnel-helper splittunnelctl mihomo pf.anchor install-helper.sh uninstall.sh > SHA256SUMS )
+codesign --force --sign - "$H/mihomo" "$H/splittunnel-helper" "$H/splittunnelctl" "$H/splittunnel-probe"
+( cd "$H" && shasum -a 256 splittunnel-helper splittunnelctl splittunnel-probe mihomo install-helper.sh uninstall.sh > SHA256SUMS )
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Built $APP ($VERSION)"

@@ -78,6 +78,8 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     public var message: String? = nil
     /// Another VPN's tunnel interface holds a default route (conflict).
     public var foreignVPN: String? = nil
+    /// Name lookups are answered inside the tunnel (nil: not checked yet or DNS option off).
+    public var dnsThroughTunnel: Bool? = nil
     public var engineRunning: Bool = false
     public var firewallActive: Bool = false
     public var tunnelOK: Bool? = nil

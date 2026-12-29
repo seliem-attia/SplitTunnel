@@ -38,7 +38,8 @@ Protection
   resume                    ends a pause
   set dns on|off            resolve names of tunneled apps inside the tunnel (default on)
   set quit-apps on|off      quit selected apps while they would not be protected (default on)
-  set fail-open <seconds>   "only" mode: lift the firewall after the engine is down this long
+  set fail-open never|<s>   "only" mode: lift the firewall after the engine is down this long
+                            (default never: fail closed, nothing can leak)
 
 Helper
   install-helper            installs or updates the background service (asks for the admin password)
@@ -142,6 +143,15 @@ func describe(_ st: HelperStatus, _ s: Settings) -> String {
     lines.append("Server:   \(st.currentServer ?? "-")" + (s.fixedServer == nil ? " (automatic)" : " (fixed)") + ", \(st.serverCount) imported")
     lines.append("Apps:     " + (s.apps.isEmpty ? "none" : s.apps.map(\.name).joined(separator: ", ")))
     lines.append("Engine:   \(st.engineRunning ? "running" : "stopped"), firewall \(st.firewallActive ? "active" : "inactive")")
+    if s.tunnelDNS {
+        switch st.dnsThroughTunnel {
+        case true?: lines.append("DNS:      answered inside the tunnel")
+        case false?: lines.append("DNS:      redirect failed, names use the normal DNS server (see helper.log)")
+        case nil: lines.append("DNS:      not checked yet")
+        }
+    } else {
+        lines.append("DNS:      normal DNS server (dns option off)")
+    }
     return lines.joined(separator: "\n")
 }
 
@@ -168,7 +178,7 @@ func runLeakTest(json: Bool) -> Never {
     let sem = DispatchSemaphore(value: 0)
     nonisolated(unsafe) var result: LeakTest.Result?
     Task {
-        result = await LeakTest.run(mode: s.mode, enabled: s.enabled, vpnIP: vpnIP)
+        result = await LeakTest.run(mode: s.mode, enabled: s.enabled, tunnelDNS: s.tunnelDNS, vpnIP: vpnIP)
         sem.signal()
     }
     sem.wait()
@@ -250,6 +260,9 @@ case "doctor":
     if s.apps.isEmpty { problems.append("No apps selected. Run: splittunnelctl add <app>") }
     if !s.enabled { problems.append("Protection is off. Run: splittunnelctl on") }
     if let f = st.foreignVPN { problems.append("Another VPN (\(f)) is active. Disconnect it; two VPNs on one Mac fight over the routes.") }
+    if s.tunnelDNS && st.dnsThroughTunnel == false {
+        problems.append("Name lookups do not go through the tunnel. Read /Library/Logs/SplitTunnel/helper.log and report it as an issue.")
+    }
     if s.enabled && st.state != .protected && st.state != .paused {
         problems.append("Not protected yet. Wait a few seconds (splittunnelctl wait), then read /Library/Logs/SplitTunnel/helper.log.")
     }
@@ -429,7 +442,8 @@ case "set":
     case "dns": s.tunnelDNS = onOff(args[1])
     case "quit-apps": s.quitAppsWhenUnprotected = onOff(args[1])
     case "fail-open":
-        guard let v = Int(args[1]), (10...600).contains(v) else { fail("fail-open needs 10 to 600 seconds") }
+        if ["never", "off", "0"].contains(args[1].lowercased()) { s.failOpenAfterSeconds = 0; break }
+        guard let v = Int(args[1]), (10...600).contains(v) else { fail("fail-open needs never or 10 to 600 seconds") }
         s.failOpenAfterSeconds = v
     default: fail("unknown setting \(args[0])")
     }

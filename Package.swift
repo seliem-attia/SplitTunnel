@@ -9,6 +9,7 @@ let package = Package(
         .executableTarget(name: "splittunnel-helper", dependencies: ["SplitTunnelCore"]),
         .executableTarget(name: "SplitTunnel", dependencies: ["SplitTunnelCore"]),
         .executableTarget(name: "splittunnelctl", dependencies: ["SplitTunnelCore"]),
+        .executableTarget(name: "splittunnel-probe", dependencies: ["SplitTunnelCore"]),
         .testTarget(name: "SplitTunnelCoreTests", dependencies: ["SplitTunnelCore"]),
     ],
     swiftLanguageModes: [.v5]
