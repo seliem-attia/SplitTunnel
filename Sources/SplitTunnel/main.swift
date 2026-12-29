@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var iconTimer: Timer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        LoginItem.applyDefault()
         model = AppModel()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -112,6 +113,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 /// `SplitTunnel --login-item on|off|status` for splittunnelctl: macOS lets only the app itself
 /// change its login item.
 enum LoginItem {
+    /// Set once somebody decided (or the default was applied), so a later "off" stays off.
+    static let decidedKey = "loginItemDecided"
+
+    /// Open at login is on unless the user switches it off. Only for the installed app, not for
+    /// a copy started from the build folder or the Downloads folder.
+    static func applyDefault() {
+        let path = Bundle.main.bundlePath
+        guard !UserDefaults.standard.bool(forKey: decidedKey),
+              path.hasPrefix("/Applications/") || path.hasPrefix(NSHomeDirectory() + "/Applications/") else { return }
+        if SMAppService.mainApp.status != .enabled {
+            do { try SMAppService.mainApp.register() } catch { return }   // next start tries again
+        }
+        UserDefaults.standard.set(true, forKey: decidedKey)
+    }
+
     static func runIfRequested() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--login-item"), i + 1 < args.count else { return }
@@ -121,6 +137,10 @@ enum LoginItem {
         } catch {
             print("error")
             exit(1)
+        }
+        if args[i + 1] != "status" {
+            UserDefaults.standard.set(true, forKey: decidedKey)
+            UserDefaults.standard.synchronize()
         }
         print(SMAppService.mainApp.status == .enabled ? "on" : "off")
         exit(0)

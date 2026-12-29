@@ -46,7 +46,7 @@ Menu bar app
   preferences [--json]      notifications and open at login
   set notifications on|off  all notifications
   set start-notice on|off   confirm protection when a selected app starts
-  set open-at-login on|off
+  set open-at-login on|off  show the shield after every start of the Mac (default on)
 
 AI assistants
   mcp                       MCP server on stdin/stdout with a tool for everything above and below

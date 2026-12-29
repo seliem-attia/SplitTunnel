@@ -66,6 +66,8 @@ Then, in the menu bar:
 3. **Apps → +**: choose the apps.
 4. Switch protection on and press **Run leak test**.
 
+The app opens at login by default (**Settings → General**). Protection itself does not need it: the helper starts with the Mac.
+
 ### Let an AI assistant set it up
 
 The repository carries instructions for AI coding assistants ([CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md) and the skill in [.claude/skills/install-splittunnel](.claude/skills/install-splittunnel/SKILL.md)). With Claude Code, for example:

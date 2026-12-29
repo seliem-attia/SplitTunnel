@@ -259,6 +259,7 @@ final class AppModel: ObservableObject {
             lastError = L("Could not change the login item: ") + error.localizedDescription
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        UserDefaults.standard.set(true, forKey: LoginItem.decidedKey)
     }
 
     // MARK: - Leak test

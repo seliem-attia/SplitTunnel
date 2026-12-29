@@ -124,8 +124,8 @@ claude mcp add --scope user splittunnel -- /usr/local/bin/splittunnelctl mcp
 ```
 
 After a restart of the assistant the tools `status`, `add_apps`, `use_server`, `leak_test` and so on work in every project.
-Without it, `splittunnelctl` does the same. `splittunnelctl apps --all --json` finds the right app. Optional:
-`splittunnelctl set open-at-login on` shows the shield after every start; protection runs without it.
+Without it, `splittunnelctl` does the same. `splittunnelctl apps --all --json` finds the right app. The app opens at
+login by default; `splittunnelctl set open-at-login off` changes that, protection runs without the app.
 
 Before you do anything that can show the real IP (protection off, removing apps in "only" mode, changing the mode, pause,
 `fail-open`, uninstall), make sure the user asked for exactly that.
