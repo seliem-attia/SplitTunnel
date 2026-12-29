@@ -490,3 +490,11 @@ private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2
     let cfg = MihomoConfig.build(settings: Settings(), servers: [("a", try WireGuardConfig.parse(sample))], secret: "x")
     #expect((cfg["profile"] as? [String: Any])?["store-fake-ip"] as? Bool == true)
 }
+
+@Test func onlyTrafficCountsAsUseNotOpenConnections() {
+    #expect(!SleepTimer.used(before: [:], now: [:]))
+    #expect(SleepTimer.used(before: [:], now: ["a": 0]))
+    #expect(!SleepTimer.used(before: ["a": 50], now: ["a": 50]))
+    #expect(SleepTimer.used(before: ["a": 50, "b": 7], now: ["a": 50, "b": 8]))
+    #expect(!SleepTimer.used(before: ["a": 50, "b": 7], now: ["a": 50]))
+}

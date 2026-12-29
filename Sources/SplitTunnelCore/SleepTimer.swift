@@ -29,6 +29,12 @@ public struct SleepTimer: Sendable {
         return .fellAsleep
     }
 
+    /// Was the VPN used between two looks at its connections (id: bytes so far)? A new connection
+    /// or new bytes count. One that is merely open does not: programs leave dead ones behind.
+    public static func used(before: [String: Int64], now: [String: Int64]) -> Bool {
+        now.contains { id, bytes in before[id].map { bytes > $0 } ?? true }
+    }
+
     /// New rules, new engine or another mode: start over, awake.
     public mutating func reset(now: Date) {
         asleep = false

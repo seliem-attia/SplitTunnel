@@ -36,6 +36,8 @@ final class Controller: @unchecked Sendable {
     private var pausedUntil: Date?
     private var lastStats = Date.distantPast
     private var connBytes: [String: Int64] = [:]
+    /// The VPN carried something since the last look.
+    private var vpnUsed = false
     private var totalBytes: Int64 = 0
     private var sleep = SleepTimer()
     // DNS redirect into the tunnel: checked after every engine start, switched off for this
@@ -392,9 +394,15 @@ final class Controller: @unchecked Sendable {
     private func updateSleep(_ now: Date) {
         guard settings.mode == .onlySelected else { sleep.reset(now: now); return }
         let running = Processes.selectedRunning(settings)
-        switch sleep.update(inUse: running || !connBytes.isEmpty, ready: status.tunnelOK == true, now: now) {
+        let used = vpnUsed
+        vpnUsed = false
+        switch sleep.update(inUse: running || used, ready: status.tunnelOK == true, now: now) {
         case .none: break
-        case .fellAsleep: Log.write("no selected app runs: VPN connection asleep")
+        case .fellAsleep:
+            // Silent for two minutes and their app is gone. Left open, their keep-alives would
+            // go on using the connection to the server.
+            for id in connBytes.keys { _ = engine.api.close(id) }
+            Log.write("no selected app runs: VPN connection asleep")
         case .wokeUp:
             Log.write("VPN connection awake (\(running ? "selected app started" : "traffic"))")
             nextTunnelTest = now
@@ -505,6 +513,7 @@ final class Controller: @unchecked Sendable {
             let path = ((c["metadata"] as? [String: Any])?["processPath"] as? String) ?? ""
             perApp[appKey(path), default: 0] += 1
         }
+        if SleepTimer.used(before: connBytes, now: seen) { vpnUsed = true }
         connBytes = seen
         let secs = max(elapsed, 1)
         status.vpnRateDown = Int64(Double(down) / secs)
