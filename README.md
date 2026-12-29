@@ -13,7 +13,7 @@ It works with any VPN that gives you WireGuard files (Proton VPN, Mullvad, IVPN,
 
 ![Protected, with leak test](docs/screenshots/1-protected.png)
 
-> **Status: early version (0.6).** Runs on macOS 15 or later; built and tested on macOS 27 on Apple Silicon with Proton VPN servers in both modes: selected apps leave through the VPN, the others with your own IP, and a direct connection past the tunnel is refused. The design (mihomo with process rules, the pf rule, the WebKit patch) comes from a private single-app setup in daily use since December 2026. Read [How it works](#how-it-works) and [Limitations](#limitations) before you rely on it.
+> **Status: early version (0.7).** Runs on macOS 15 or later; built and tested on macOS 27 on Apple Silicon with Proton VPN servers in both modes: selected apps leave through the VPN, the others with your own IP, and a direct connection past the tunnel is refused. The design (mihomo with process rules, the pf rule, the WebKit patch) comes from a private single-app setup in daily use since December 2026. Read [How it works](#how-it-works) and [Limitations](#limitations) before you rely on it.
 
 ## Why
 
@@ -76,14 +76,31 @@ git clone https://github.com/seliem-attia/SplitTunnel.git ~/SplitTunnel && cd ~/
 
 Then say what you want, e.g. *"Set up SplitTunnel so only Safari uses my Proton VPN. My WireGuard files are in ~/Downloads/wireguard."* The assistant builds and installs the app, opens the macOS password dialog for the background service (you type the password there, not in the chat), applies your setup and runs the leak test.
 
+### Use it from your AI assistant
+
+After the installation an assistant can do everything the app can: choose apps and servers, switch modes, run the leak test, find problems. SplitTunnel brings its own [MCP](https://modelcontextprotocol.io) server, which runs only on your Mac and only while the assistant uses it. For Claude Code:
+
+```sh
+claude mcp add splittunnel -- /usr/local/bin/splittunnelctl mcp
+```
+
+For other assistants that read a JSON configuration (Claude Desktop, Cursor and others):
+
+```json
+{ "mcpServers": { "splittunnel": { "command": "/usr/local/bin/splittunnelctl", "args": ["mcp"] } } }
+```
+
+Then ask things like *"Let only Safari use the VPN and prove that nothing leaks."* Tools that could show your real IP or delete something are marked as destructive, so your assistant can ask you first. It never sees WireGuard keys or your password.
+
 ### Command line
 
-The helper installs `splittunnelctl` to `/usr/local/bin`. Everything the menu does is available there, plus a setup file that describes the whole configuration in one place:
+The helper installs `splittunnelctl` to `/usr/local/bin`. Everything the app does is available there (most answers also as `--json`), plus a setup file that describes the whole configuration in one place:
 
 ```sh
 splittunnelctl apply setup.json      # servers, apps, mode, options; waits until protected
 splittunnelctl leaktest              # exit code 0 when all checks pass
 splittunnelctl status | doctor | help
+splittunnelctl apps --all             # installed and running apps, * = selected
 ```
 
 See [docs/setup.example.json](docs/setup.example.json).

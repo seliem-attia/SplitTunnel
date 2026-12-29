@@ -236,6 +236,8 @@ final class AppModel: ObservableObject {
     func pause(minutes: Int) { run(HelperRequest(.pause, minutes: minutes)) }
     func resume() { run(HelperRequest(.resume)) }
 
+    func refreshLoginItem() { launchAtLogin = SMAppService.mainApp.status == .enabled }
+
     func setLaunchAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }

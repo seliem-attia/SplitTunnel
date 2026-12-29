@@ -41,6 +41,7 @@ struct MenuView: View {
         }
         .padding(14)
         .frame(width: 360)
+        .tint(Brand.accent)
         .disabled(model.busy)
     }
 
@@ -106,7 +107,7 @@ struct MenuView: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Button(L("Install helper …")) { model.installHelper() }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(BrandButton())
         }
     }
 
@@ -114,12 +115,7 @@ struct MenuView: View {
 
     private var modeSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("", selection: Binding(get: { model.settings.mode }, set: { model.setMode($0) })) {
-                Text(L("Only these apps use the VPN")).tag(RoutingMode.onlySelected)
-                Text(L("Everything uses the VPN except these apps")).tag(RoutingMode.allExceptSelected)
-            }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
+            ModePicker(model: model)
         }
     }
 
@@ -183,27 +179,7 @@ struct MenuView: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Picker(L("Server"), selection: Binding(get: { model.settings.fixedServer ?? "" },
-                                                       set: { model.selectServer($0.isEmpty ? nil : $0) })) {
-                    Text(L("Automatic (fastest)")).tag("")
-                    ForEach(model.servers) { s in Text(s.name).tag(s.name) }
-                }
-                ForEach(model.servers) { s in
-                    HStack {
-                        Text(s.name).font(.caption)
-                        if let d = model.delays[s.name] {
-                            Text(d > 0 ? "\(d) ms" : L("no answer"))
-                                .font(.caption2).foregroundStyle(d > 0 ? Color.secondary : Color.red)
-                        }
-                        Spacer()
-                        if model.status?.currentServer == s.name {
-                            Image(systemName: "checkmark").font(.caption)
-                        }
-                        Button { model.removeServer(s) } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
-                            .help(L("Remove server"))
-                    }
-                }
+                ServerList(model: model)
             }
         }
     }
@@ -214,12 +190,14 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Button(model.leakTestRunning ? L("Testing …") : L("Run leak test")) { model.runLeakTest() }
+                    .buttonStyle(SoftButton(wide: true))
                     .disabled(model.leakTestRunning)
                 if model.settings.mode == .allExceptSelected && model.settings.enabled {
                     if model.status?.pausedUntil != nil {
-                        Button(L("Resume")) { model.resume() }
+                        Button(L("Resume")) { model.resume() }.buttonStyle(SoftButton(wide: true))
                     } else {
                         Button(L("Pause 10 min")) { model.pause(minutes: 10) }
+                            .buttonStyle(SoftButton(wide: true))
                             .help(L("For 10 minutes everything uses the normal connection, e.g. for a hotel login page."))
                     }
                 }
@@ -235,12 +213,12 @@ struct MenuView: View {
             Button {
                 openSettings()
             } label: {
-                Label(L("Settings …"), systemImage: "gearshape")
+                Label(L("Settings …"), systemImage: "gearshape").foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
             .font(.caption)
             Spacer()
-            Button(L("Quit")) { NSApp.terminate(nil) }
+            Button { NSApp.terminate(nil) } label: { Text(L("Quit")).foregroundStyle(.secondary) }
                 .buttonStyle(.borderless)
                 .font(.caption)
         }
@@ -318,7 +296,7 @@ struct AppRow: View {
                 }
             }
             Spacer()
-            Button { model.removeApp(app) } label: { Image(systemName: "minus.circle") }
+            Button { model.removeApp(app) } label: { Image(systemName: "minus.circle").foregroundStyle(.secondary) }
                 .buttonStyle(.borderless)
                 .help(L("Remove from list"))
         }

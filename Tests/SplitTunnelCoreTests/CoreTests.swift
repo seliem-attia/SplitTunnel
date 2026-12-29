@@ -358,3 +358,60 @@ func leakResult(_ p: ProbeReport, own: String? = "198.51.100.23", mode: RoutingM
     #expect(Shell.run("/bin/echo", ["hello"]).out == "hello\n")
     #expect(Shell.run("/nonexistent", []).code == Shell.notStarted)
 }
+
+// MARK: MCP
+
+private func mcp(_ message: String, code: Int32 = 0, seen: ((MCP.Call) -> Void)? = nil) -> [String: Any]? {
+    MCP.answer(Data(message.utf8)) { seen?($0); return .init(code: code, text: "text") }
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+}
+
+private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#
+
+@Test func mcpSpeaksBothRevisions() {
+    let old = mcp(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}"#)?["result"] as? [String: Any]
+    #expect(old?["protocolVersion"] as? String == "2025-06-18" && old?["resultType"] == nil)
+    #expect(mcp(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == nil)
+
+    let found = mcp(#"{"jsonrpc":"2.0","id":"d","method":"server/discover","params":{\#(modernMeta)}}"#)
+    let r = found?["result"] as? [String: Any]
+    #expect(found?["id"] as? String == "d")
+    #expect(r?["supportedVersions"] as? [String] == ["2026-07-28"] && r?["resultType"] as? String == "complete" && r?["ttlMs"] != nil)
+
+    let wrong = mcp(#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01"}}}"#)
+    #expect((wrong?["error"] as? [String: Any])?["code"] as? Int == -32022)
+    #expect((mcp("not json")?["error"] as? [String: Any])?["code"] as? Int == -32700)
+}
+
+@Test func mcpToolsBecomeCommands() {
+    var calls: [MCP.Call] = []
+    func call(_ name: String, _ args: String, code: Int32 = 0) -> [String: Any]? {
+        mcp(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"\#(name)","arguments":\#(args)}}"#, code: code) { calls.append($0) }?["result"] as? [String: Any]
+    }
+    #expect(call("add_apps", #"{"apps":["Safari","My App; rm -rf"]}"#)?["isError"] as? Bool == false)
+    #expect(calls.last?.arguments == ["add", "Safari", "My App; rm -rf"])
+    _ = call("set_protection", #"{"on":false}"#)
+    #expect(calls.last?.arguments == ["off"])
+    _ = call("apply_setup", #"{"mode":"only","apps":["Safari"]}"#)
+    #expect(calls.last?.arguments == ["apply", "-"] && calls.last?.input?.contains("Safari") == true)
+
+    // Not protected is an answer; a real failure is an error; bad arguments never run anything.
+    #expect(call("status", "{}", code: 2)?["isError"] as? Bool == false)
+    #expect(call("status", "{}", code: 3)?["isError"] as? Bool == true)
+    let before = calls.count
+    #expect(call("add_apps", "{}")?["isError"] as? Bool == true)
+    #expect(call("status", #"{"verbose":true}"#)?["isError"] as? Bool == true)
+    #expect(calls.count == before)
+}
+
+/// Whatever can show the real IP or delete something must be marked, so clients ask first.
+@Test func mcpMarksRiskyTools() {
+    let list = (mcp(#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#)?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+    func hint(_ name: String, _ key: String) -> Bool? {
+        (list.first { $0["name"] as? String == name }?["annotations"] as? [String: Any])?[key] as? Bool
+    }
+    for n in ["set_protection", "remove_apps", "set_mode", "pause", "remove_server", "change_setting", "apply_setup", "uninstall_helper"] {
+        #expect(hint(n, "destructiveHint") == true, "\(n)")
+    }
+    for n in ["status", "leak_test", "list_servers", "read_logs"] { #expect(hint(n, "readOnlyHint") == true, "\(n)") }
+}

@@ -32,6 +32,8 @@ On your behalf the helper quits processes only if they belong to a normal user a
 
 WireGuard private keys are stored in `/Library/Application Support/SplitTunnel/servers/` (root only, mode 600) and in the generated mihomo configuration (root only, mode 600). They are never sent to the menu bar app after import.
 
+The helper takes commands only from root and from the user logged in at the screen. Any program running under that account, including an AI assistant, can therefore change the settings or switch protection off, just like you can in the menu. `splittunnelctl mcp` gives assistants no additional rights: each tool runs one `splittunnelctl` command. It opens no network port, returns no WireGuard keys, and marks every tool that could expose your IP or delete data as destructive; whether the assistant asks you before using those is up to the assistant.
+
 The installer adds the root-owned mihomo to the allow list of the macOS application firewall (`socketfilterfw`), because it accepts the connections the tunnel interface hands it; the uninstaller removes the entry. The mihomo controller listens on `127.0.0.1:9097` with a random secret that changes on every engine start. A SOCKS listener on `127.0.0.1:17990` exits through the VPN and is used for the exit IP check.
 
 ## Checking it yourself

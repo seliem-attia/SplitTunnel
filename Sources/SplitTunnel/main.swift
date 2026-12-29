@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import ServiceManagement
 import SwiftUI
 
 // Plain AppKit lifecycle: a status item with an NSPopover and a regular settings window.
@@ -90,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func showSettings() {
+        model.refreshLoginItem()   // may have been changed with splittunnelctl
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsView(model: model))
             let window = NSWindow(contentViewController: hosting)
@@ -106,8 +108,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 }
 
+/// `SplitTunnel --login-item on|off|status` for splittunnelctl: macOS lets only the app itself
+/// change its login item.
+enum LoginItem {
+    static func runIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--login-item"), i + 1 < args.count else { return }
+        do {
+            if args[i + 1] == "on" { try SMAppService.mainApp.register() }
+            if args[i + 1] == "off", SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+        } catch {
+            print("error")
+            exit(1)
+        }
+        print(SMAppService.mainApp.status == .enabled ? "on" : "off")
+        exit(0)
+    }
+}
+
 MainActor.assumeIsolated {
     Snapshot.runIfRequested()
+    LoginItem.runIfRequested()
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate

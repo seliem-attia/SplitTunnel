@@ -10,7 +10,7 @@ let usage = """
 splittunnelctl \(Paths.version): command line control for SplitTunnel
 
 Setup in one step
-  apply <setup.json>        applies a setup file (see docs/setup.example.json), then waits until protected
+  apply <setup.json>|-      applies a setup file (see docs/setup.example.json; - reads stdin), then waits until protected
   export                    prints the current setup in the same format
 
 Status
@@ -21,7 +21,7 @@ Status
                             exit 0 only when every check passed
 
 Apps
-  apps                      lists the selected apps
+  apps [--all] [--json]     lists the selected apps; --all: every installed or running app
   add <app>...              adds apps: a path (/Applications/Foo.app), a name (Safari) or a bundle id
   remove <app>...           removes apps (same forms, or the name shown by `apps`)
   mode only|except          only these apps use the VPN | everything except these apps
@@ -42,8 +42,20 @@ Protection
   set fail-open never|<s>   "only" mode: lift the firewall after the engine is down this long
                             (default never: fail closed, nothing can leak)
 
+Menu bar app
+  preferences [--json]      notifications and open at login
+  set notifications on|off
+  set open-at-login on|off
+
+AI assistants
+  mcp                       MCP server on stdin/stdout with a tool for everything above and below
+                            (Claude Code: claude mcp add splittunnel -- /usr/local/bin/splittunnelctl mcp)
+
 Helper
   install-helper            installs or updates the background service (asks for the admin password)
+  uninstall                 removes it with all settings and servers (asks for the admin password)
+  logs [lines] [helper|engine]
+                            last lines of a log (default 50, helper)
   version                   versions of this tool and of the running helper
 
 Exit codes: 0 ok, 1 error, 2 not protected or a check failed, 3 helper not running.
@@ -175,6 +187,70 @@ func findAppBundle() -> URL? {
     }
 }
 
+/// Runs a script as root. macOS asks for the password in its own window.
+func runAsAdmin(_ shell: String, prompt: String) -> String {
+    func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
+    let source = "do shell script \"\(esc(shell))\" with prompt \"\(esc(prompt))\" with administrator privileges"
+    print("A password dialog opens on the Mac. The user enters the admin password there.")
+    var err: NSDictionary?
+    let out = NSAppleScript(source: source)?.executeAndReturnError(&err)
+    if let err { fail(err[NSAppleScript.errorMessage] as? String ?? "cancelled") }
+    return out?.stringValue ?? ""
+}
+
+let appID = "io.github.seliem-attia.splittunnel"
+
+/// Only the app itself may register its login item, so it is asked to.
+func loginItem(_ action: String) -> Bool {
+    guard let app = findAppBundle() else { fail("SplitTunnel.app not found. Put it in /Applications first.") }
+    let r = Shell.run(app.appendingPathComponent("Contents/MacOS/SplitTunnel").path, ["--login-item", action])
+    switch r.out.trimmingCharacters(in: .whitespacesAndNewlines) {
+    case "on": return true
+    case "off": return false
+    default: fail("macOS did not change the login item. See System Settings > General > Login Items.")
+    }
+}
+
+func notificationsOn() -> Bool {
+    CFPreferencesAppSynchronize(appID as CFString)
+    return CFPreferencesCopyAppValue("notifications" as CFString, appID as CFString) as? Bool ?? true
+}
+
+struct AppInfo: Encodable {
+    let name: String
+    let path: String
+    let bundleID: String?
+    let selected: Bool
+    let running: Bool
+}
+
+/// Installed apps (the usual folders, one level of subfolders) and whatever else is running.
+func allApps(_ s: Settings) -> [AppInfo] {
+    let fm = FileManager.default
+    func real(_ p: String) -> String { AppEntry.realPath(p) ?? p }
+    var paths: Set<String> = Set(s.apps.map(\.path))
+    for dir in appDirs {
+        for item in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] {
+            let p = dir + "/" + item
+            if item.hasSuffix(".app") { paths.insert(p); continue }
+            for sub in (try? fm.contentsOfDirectory(atPath: p)) ?? [] where sub.hasSuffix(".app") { paths.insert(p + "/" + sub) }
+        }
+    }
+    let running = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy != .prohibited }
+        .compactMap { $0.bundleURL?.path }.filter { $0.hasSuffix(".app") && !$0.hasPrefix("/System/Library/") })
+    paths.formUnion(running)
+    let runningReal = Set(running.map(real))
+    // The same app under two paths (a link and its target) is listed once.
+    var seen = Set<String>()
+    return paths.sorted().compactMap { p in
+        guard seen.insert(real(p)).inserted else { return nil }
+        return AppInfo(name: ((p as NSString).lastPathComponent as NSString).deletingPathExtension, path: p,
+                       bundleID: Bundle(path: p)?.bundleIdentifier,
+                       selected: s.apps.contains { $0.path == p || real($0.path) == real(p) },
+                       running: runningReal.contains(real(p)))
+    }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+}
+
 func runLeakTest(json: Bool) -> Never {
     let s = settings()
     let vpnIP = (try? UnixSocket.call(HelperRequest(.exitIP), timeout: 15))?.exitIP
@@ -289,8 +365,9 @@ case "wait":
 
 case "apply":
     guard let path = args.first else { fail("apply <setup.json>") }
-    let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
-    guard let data = try? Data(contentsOf: url) else { fail("cannot read \(path)") }
+    let source = path == "-" ? FileHandle.standardInput.readDataToEndOfFile()
+        : try? Data(contentsOf: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+    guard let data = source else { fail("cannot read \(path)") }
     let setup: SetupFile
     do { setup = try JSONDecoder().decode(SetupFile.self, from: data) } catch { fail("\(path) is not a valid setup file: \(error)") }
 
@@ -360,7 +437,12 @@ case "leaktest":
 
 case "apps":
     let s = settings()
-    if json { printJSON(s.apps) } else { for a in s.apps { print("\(a.name)\t\(a.path)") } }
+    if args.contains("--all") {
+        let all = allApps(s)
+        if json { printJSON(all) } else {
+            for a in all { print((a.selected ? "* " : "  ") + a.name + (a.running ? " (running)" : "") + "\t" + a.path) }
+        }
+    } else if json { printJSON(s.apps) } else { for a in s.apps { print("\(a.name)\t\(a.path)") } }
 
 case "add":
     guard !args.isEmpty else { fail("add needs at least one app") }
@@ -440,7 +522,18 @@ case "resume":
     print("resumed")
 
 case "set":
-    guard args.count == 2 else { fail("set dns|quit-apps|fail-open <value>") }
+    guard args.count == 2 else { fail("set dns|quit-apps|fail-open|notifications|open-at-login <value>") }
+    if args[0] == "notifications" {
+        let on = onOff(args[1])
+        CFPreferencesSetAppValue("notifications" as CFString, on as CFBoolean, appID as CFString)
+        guard CFPreferencesAppSynchronize(appID as CFString) else { fail("could not save the preference.") }
+        print("notifications = \(on ? "on" : "off")")
+        exit(0)
+    }
+    if args[0] == "open-at-login" {
+        print("open-at-login = \(loginItem(onOff(args[1]) ? "on" : "off") ? "on" : "off")")
+        exit(0)
+    }
     var s = settings()
     switch args[0] {
     case "dns": s.tunnelDNS = onOff(args[1])
@@ -461,14 +554,31 @@ case "install-helper":
     let res = app.appendingPathComponent("Contents/Resources/helper").path
     func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
     let shell = "/bin/bash " + q(res + "/install-helper.sh") + " " + q(res)
-    func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
-    let source = "do shell script \"\(esc(shell))\" with prompt \"SplitTunnel needs your password to install its background service.\" with administrator privileges"
-    print("A password dialog opens on the Mac. The user enters the admin password there.")
-    var err: NSDictionary?
-    let out = NSAppleScript(source: source)?.executeAndReturnError(&err)
-    if let err { fail(err[NSAppleScript.errorMessage] as? String ?? "installation cancelled") }
-    print(out?.stringValue ?? "")
+    print(runAsAdmin(shell, prompt: "SplitTunnel needs your password to install its background service."))
     print("Helper installed from \(app.path).")
+
+case "uninstall":
+    // The installed copy belongs to root; the one in the app bundle could have been changed.
+    let script = Paths.binDir + "/uninstall.sh"
+    guard FileManager.default.fileExists(atPath: script) else { fail("the helper is not installed.") }
+    print(runAsAdmin("/bin/bash '\(script)'", prompt: "SplitTunnel needs your password to remove its background service."))
+
+case "preferences":
+    struct Out: Encodable { let notifications: Bool; let openAtLogin: Bool }
+    let p = Out(notifications: notificationsOn(), openAtLogin: loginItem("status"))
+    if json { printJSON(p) } else {
+        print("notifications\t\(p.notifications ? "on" : "off")\nopen-at-login\t\(p.openAtLogin ? "on" : "off")")
+    }
+
+case "logs":
+    let count = min(max(args.compactMap { Int($0) }.first ?? 50, 1), 1000)
+    let file = args.contains("engine") ? Paths.mihomoLog : Paths.helperLog
+    let r = Shell.run("/usr/bin/tail", ["-n", String(count), file])
+    if r.code != 0 { fail("cannot read \(file)") }
+    print(r.out, terminator: "")
+
+case "mcp":
+    MCPServer().serve()
 
 default:
     fail("unknown command \(command). Run splittunnelctl help")

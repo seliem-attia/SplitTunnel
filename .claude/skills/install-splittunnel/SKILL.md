@@ -115,6 +115,21 @@ the other apps, and whether the selected apps are recognised. `FAIL` is a proble
 or two sentences. Then point them to the shield in the menu bar: it shows the state, and Settings holds everything
 you configured.
 
+## 7. Offer to stay in control
+
+Offer to connect SplitTunnel to the user's assistant, and do it if they agree. For Claude Code:
+
+```sh
+claude mcp add --scope user splittunnel -- /usr/local/bin/splittunnelctl mcp
+```
+
+After a restart of the assistant the tools `status`, `add_apps`, `use_server`, `leak_test` and so on work in every project.
+Without it, `splittunnelctl` does the same. `splittunnelctl apps --all --json` finds the right app. Optional:
+`splittunnelctl set open-at-login on` shows the shield after every start; protection runs without it.
+
+Before you do anything that can show the real IP (protection off, removing apps in "only" mode, changing the mode, pause,
+`fail-open`, uninstall), make sure the user asked for exactly that.
+
 ## Problems
 
 - `splittunnelctl doctor` explains the state and lists fixes. Logs: `/Library/Logs/SplitTunnel/helper.log` and
@@ -126,7 +141,7 @@ you configured.
   (the user runs it, it asks for their password). Nothing is protected afterwards, until the next restart or `install-helper`.
 - A selected app is quit right after it starts: it runs from another place than the one in the list. `splittunnelctl status`
   says from where; move it to /Applications and add it again.
-- Uninstall: `sudo bash "/Library/Application Support/SplitTunnel/bin/uninstall.sh"`, then move the app to the Trash.
+- Uninstall: `splittunnelctl uninstall` (macOS asks for the password), then move the app to the Trash.
 
 ## Updating
 

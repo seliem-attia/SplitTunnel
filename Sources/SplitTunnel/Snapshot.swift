@@ -138,6 +138,7 @@ enum Snapshot {
         allExcept.apps = [AppEntry(name: "Music", path: "/System/Applications/Music.app")]
 
         let m1 = AppModel(preview: ok, settings: settings, servers: servers)
+        m1.delays = ["Zurich": 24, "Reykjavik": 71]
         m1.leakTest = LeakTest.Result(checks: [
             .init(title: L("VPN exit"), detail: String(format: L("Tunneled traffic leaves as %@."), "203.0.113.45"), ok: true),
             .init(title: L("Protected apps leave through the VPN"), detail: String(format: L("A protected app is seen as %@."), "203.0.113.45"), ok: true),

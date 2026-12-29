@@ -53,6 +53,7 @@ struct SettingsView: View {
             }
         }
         .frame(width: 560, height: 480)
+        .tint(Brand.accent)
         .disabled(model.busy)
     }
 }
@@ -96,8 +97,7 @@ private struct HelperMissingPane: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 380)
             Button("Install helper …") { model.installHelper() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(BrandButton())
             ErrorLine(model: model)
         }
         .padding(40)
@@ -151,22 +151,7 @@ private struct GeneralPane: View {
                 .padding(.vertical, 4)
             }
             Section("Which apps use the VPN") {
-                Picker("Mode", selection: Binding(get: { model.settings.mode }, set: { model.setMode($0) })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Only the selected apps")
-                        Text("Everything else keeps your normal connection. If the tunnel is down, the selected apps are blocked.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .tag(RoutingMode.onlySelected)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Everything except the selected apps")
-                        Text("The selected apps keep your normal connection. If the tunnel is down, everything else is blocked.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    .tag(RoutingMode.allExceptSelected)
-                }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
+                ModePicker(model: model, details: true).padding(.vertical, 4)
             }
             Section {
                 Toggle("Open at login", isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
@@ -213,7 +198,7 @@ private struct AppsPane: View {
                     .foregroundStyle(.secondary)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor, lineWidth: dropTargeted.value ? 2 : 0))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Brand.accent, lineWidth: dropTargeted.value ? 2 : 0))
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted.value) { providers in
                 loadURLs(providers) { urls in model.addApps(urls.filter { $0.pathExtension == "app" }) }
                 return true
@@ -277,7 +262,7 @@ private struct AppSettingsRow: View {
                 Text(n > 0 ? "\(n) via VPN" : "Running")
                     .font(.caption)
                     .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(.green.opacity(0.15), in: Capsule())
+                    .background(Brand.accent.opacity(0.13), in: Capsule())
             }
         }
         .padding(.vertical, 3)
@@ -323,7 +308,7 @@ private struct ServersPane: View {
                 TableColumn("Endpoint", value: \.endpoint)
                 TableColumn("Response") { s in
                     if let d = model.delays[s.name] {
-                        Text(d > 0 ? "\(d) ms" : "no answer").foregroundStyle(d > 0 ? Color.primary : Color.red)
+                        Latency(ms: d)
                     } else {
                         Text("–").foregroundStyle(.tertiary)
                     }
@@ -340,7 +325,7 @@ private struct ServersPane: View {
                     .foregroundStyle(.secondary)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor, lineWidth: dropTargeted.value ? 2 : 0))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Brand.accent, lineWidth: dropTargeted.value ? 2 : 0))
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted.value) { providers in
                 loadURLs(providers) { urls in model.importServers(urls: urls) }
                 return true
@@ -410,6 +395,7 @@ private struct ProtectionPane: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button(model.leakTestRunning ? "Testing …" : "Run leak test") { model.runLeakTest() }
+                        .buttonStyle(SoftButton())
                         .disabled(model.leakTestRunning)
                 }
                 if let r = model.leakTest {
