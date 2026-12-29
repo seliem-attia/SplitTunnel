@@ -48,7 +48,9 @@ On macOS most VPN apps either tunnel everything or offer split tunneling that ca
 
 ## Install
 
-There is no signed download yet. Build it yourself on macOS 15 or later (needs the Xcode Command Line Tools and Go; Xcode itself is not required):
+**Download** (Apple Silicon, macOS 15 or later): get the zip from the [latest release](https://github.com/seliem-attia/SplitTunnel/releases/latest), unzip it and move `SplitTunnel.app` to `/Applications`. The app is not notarized by Apple yet, so macOS refuses it the first time: open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. GitHub builds the zip from the tagged source; the release page shows how to verify that.
+
+**Or build it yourself** (needs the Xcode Command Line Tools and Go; Xcode itself is not required):
 
 ```sh
 brew install go
@@ -176,7 +178,7 @@ sudo bash "/Library/Application Support/SplitTunnel/bin/uninstall.sh"
 - **IPv6** to the internet is blocked while protection is on, not tunneled.
 - The engine is matched by process for each new connection; connections opened before an app was added keep their route until they close.
 - **Intel Macs:** the build script builds for the machine it runs on. Universal release builds are not set up yet.
-- **Not signed or notarized yet.** For a public download the app needs a Developer ID and notarization; until then, build it yourself.
+- **Not notarized by Apple yet.** That needs a paid Developer ID. Until then macOS warns when you first open the download.
 
 ## Development
 
@@ -192,6 +194,8 @@ dist/SplitTunnel.app/Contents/MacOS/SplitTunnel --snapshot docs/screenshots   # 
 `Sources/SplitTunnelCore` holds everything both sides share (settings, protocol, WireGuard parser, mihomo config). The helper is in `Sources/splittunnel-helper`, the menu bar app in `Sources/SplitTunnel`.
 
 ## Related projects
+
+Not affiliated with the commercial app of the same name at splittunnel.app (Boundary Labs Inc.).
 
 - [TunnelGuard](https://github.com/amirhp-com/tunnelguard) splits by domain instead of by app: it adds routes so chosen domains bypass the VPN of another app.
 - [VPNonly](https://github.com/kanishkdan/vpnonly) routes chosen apps through WireGuard by launching them in a dedicated Unix group (pf `group` rules). Different approach: apps are launched through it, WebKit apps cannot be routed, DNS is not tunneled.
