@@ -342,3 +342,19 @@ func leakResult(_ p: ProbeReport, own: String? = "198.51.100.23", mode: RoutingM
     let r = try HelperCoding.decoder().decode(HelperResponse.self, from: Data(json.utf8))
     #expect(r.status?.version == "0.4.0" && r.status?.state == .protected)
 }
+
+/// The helper runs programs all day from its own threads: nothing may pile up.
+@Test func runningProgramsLeavesNoOpenFiles() async {
+    let grown: Int = await withCheckedContinuation { cont in
+        Thread.detachNewThread {
+            func open() -> Int { (0..<Int32(getdtablesize())).filter { fcntl($0, F_GETFD) != -1 }.count }
+            _ = Shell.run("/usr/bin/true", [])
+            let before = open()
+            for _ in 0..<60 { Shell.run("/bin/echo", ["x"]) }
+            cont.resume(returning: open() - before)
+        }
+    }
+    #expect(grown < 10)
+    #expect(Shell.run("/bin/echo", ["hello"]).out == "hello\n")
+    #expect(Shell.run("/nonexistent", []).code == Shell.notStarted)
+}

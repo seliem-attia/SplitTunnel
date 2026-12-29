@@ -84,14 +84,14 @@ Thread.detachNewThread {
     while true {
         let fd = accept(listener, nil, nil)
         if fd < 0 { if errno == EINTR { continue }; usleep(100_000); continue }
-        Thread.detachNewThread { serve(fd) }
+        Thread.detachNewThread { autoreleasepool { serve(fd) } }
     }
 }
 
 // Fast kill loop for selected apps while they are not protected.
 Thread.detachNewThread {
     while true {
-        controller.enforceFast()
+        autoreleasepool { controller.enforceFast() }
         usleep(300_000)
     }
 }
@@ -111,7 +111,7 @@ for sig in [SIGTERM, SIGINT, SIGHUP] {
 
 Thread.detachNewThread {
     while true {
-        controller.tick()
+        autoreleasepool { controller.tick() }
         usleep(1_000_000)
     }
 }

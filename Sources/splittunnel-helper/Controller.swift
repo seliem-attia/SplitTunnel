@@ -78,6 +78,12 @@ final class Controller: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let now = Date()
+        // No program can be started any more: a fresh helper is the way out. launchd starts it
+        // at once, and the firewall rules stay loaded meanwhile.
+        if Firewall.unanswered >= 10 {
+            Log.write("cannot start any program, restarting the helper")
+            exit(1)
+        }
         // Woke from sleep (loop stood still): test the tunnel again soon.
         if now.timeIntervalSince(lastTick) > 20 {
             nextTunnelTest = now.addingTimeInterval(8)
@@ -333,12 +339,12 @@ final class Controller: @unchecked Sendable {
         guard !tunnelTestRunning, now >= nextTunnelTest else { return }
         tunnelTestRunning = true
         let api = engine.api
-        Thread.detachNewThread { [weak self] in
+        Thread.detachNewThread { [weak self] in autoreleasepool {
             let delays = api.groupDelay(MihomoConfig.vpnGroup)
             let ok = delays.values.contains { $0 > 0 }
             let line = ok ? true : Network.directLineWorks()
             self?.finishTunnelTest(ok: ok, directLineOK: line)
-        }
+        } }
     }
 
     /// Looks up a fresh name through the system resolver. With the redirect working, the engine
@@ -348,7 +354,7 @@ final class Controller: @unchecked Sendable {
         guard Firewall.loadedDNSRedirect, dnsCheckDue, !dnsCheckRunning else { return }
         dnsCheckRunning = true
         dnsCheckDue = false
-        Thread.detachNewThread { [weak self] in
+        Thread.detachNewThread { [weak self] in autoreleasepool {
             let name = "dnscheck-\(UInt32.random(in: 100_000...999_999)).splittunnel.invalid"
             var result: [String] = []
             for _ in 0..<3 {
@@ -356,7 +362,7 @@ final class Controller: @unchecked Sendable {
                 if !result.isEmpty { break }
             }
             self?.finishDNSCheck(result)
-        }
+        } }
     }
 
     private func finishDNSCheck(_ addresses: [String]) {

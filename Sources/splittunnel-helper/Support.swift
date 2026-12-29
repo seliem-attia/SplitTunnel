@@ -30,33 +30,6 @@ enum Log {
     }
 }
 
-enum Shell {
-    /// Runs a program and returns exit code and stdout. Never through a shell.
-    @discardableResult
-    static func run(_ path: String, _ args: [String], timeout: TimeInterval = 15) -> (code: Int32, out: String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return (127, "") }
-        let deadline = Date().addingTimeInterval(timeout)
-        var data = Data()
-        let reader = DispatchQueue(label: "shell.read")
-        let done = DispatchSemaphore(value: 0)
-        reader.async {
-            data = pipe.fileHandleForReading.readDataToEndOfFile()
-            done.signal()
-        }
-        while p.isRunning && Date() < deadline { usleep(20_000) }
-        if p.isRunning { p.terminate(); usleep(200_000); if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
-        _ = done.wait(timeout: .now() + 2)
-        p.waitUntilExit()
-        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
-    }
-}
-
 /// Talks to the mihomo controller on loopback.
 final class MihomoAPI: @unchecked Sendable {
     var secret = ""
@@ -184,15 +157,30 @@ enum Firewall {
     }
 
     /// pf on, anchor reachable from the main ruleset and our rules loaded.
+    /// If pf cannot be asked (no process could be started), the last answer stands: the rules
+    /// stay in the kernel whatever happens to the helper.
     static func active() -> Bool {
-        on = check()
+        if let answer = check() {
+            on = answer
+            unanswered = 0
+        } else {
+            unanswered += 1
+        }
         return on
     }
 
-    private static func check() -> Bool {
-        guard enabled() else { return false }
-        guard Shell.run("/sbin/pfctl", ["-sr"]).out.contains("anchor \"com.apple/*\"") else { return false }
-        return Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-sr"]).out.contains("user != 0")
+    /// How often in a row pf could not be asked.
+    private(set) static var unanswered = 0
+
+    private static func check() -> Bool? {
+        let info = Shell.run("/sbin/pfctl", ["-s", "info"])
+        if info.code == Shell.notStarted { return nil }
+        guard info.out.contains("Status: Enabled") else { return false }
+        let main = Shell.run("/sbin/pfctl", ["-sr"])
+        if main.code == Shell.notStarted { return nil }
+        guard main.out.contains("anchor \"com.apple/*\"") else { return false }
+        let own = Shell.run("/sbin/pfctl", ["-a", Paths.pfAnchor, "-sr"])
+        return own.code == Shell.notStarted ? nil : own.out.contains("user != 0")
     }
 }
 
