@@ -6,13 +6,14 @@ import SwiftUI
 // (SwiftUI's MenuBarExtra window leaves a white frame behind when its content changes height.)
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private var model: AppModel!
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var settingsWindow: NSWindow?
     private var observation: AnyCancellable?
-    private var lastSymbol = ""
+    private var lastLook: ShieldArt.Look?
+    private var iconTimer: Timer?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         model = AppModel()
@@ -49,13 +50,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func updateIcon() {
-        let symbol = model.menuBarSymbol
-        guard symbol != lastSymbol, let button = statusItem.button else { return }
-        lastSymbol = symbol
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "SplitTunnel")
-        image?.isTemplate = true
-        button.image = image
+        let look = model.shieldLook
+        guard look != lastLook, let button = statusItem.button else { return }
+        lastLook = look
+        button.image = ShieldArt.menuBarImage(look)
         button.toolTip = "SplitTunnel: " + model.stateText
+        button.setAccessibilityLabel("SplitTunnel: " + model.stateText)
+        // The menu bar icon only moves while it connects.
+        iconTimer?.invalidate()
+        iconTimer = nil
+        guard look == .connecting, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let start = Date()
+        let timer = Timer(timeInterval: 1.0 / 12, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                let phase = (Date().timeIntervalSince(start) / 1.5).truncatingRemainder(dividingBy: 1)
+                self?.statusItem.button?.image = ShieldArt.menuBarImage(.connecting, phase: phase)
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        iconTimer = timer
     }
 
     @objc private func togglePopover() {
@@ -70,6 +83,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
+    /// Drop the closed window, so nothing keeps drawing in the background.
+    func windowWillClose(_ note: Notification) {
+        settingsWindow?.delegate = nil
+        settingsWindow = nil
+    }
+
     func showSettings() {
         if settingsWindow == nil {
             let hosting = NSHostingController(rootView: SettingsView(model: model))
@@ -79,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             window.isReleasedWhenClosed = false
             window.setFrameAutosaveName("SplitTunnelSettings")
             if !window.setFrameUsingName("SplitTunnelSettings") { window.center() }
+            window.delegate = self
             settingsWindow = window
         }
         NSApp.activate(ignoringOtherApps: true)

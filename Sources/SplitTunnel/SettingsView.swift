@@ -137,10 +137,8 @@ private struct GeneralPane: View {
         Form {
             Section {
                 HStack(spacing: 12) {
-                    Image(systemName: model.menuBarSymbol)
-                        .font(.system(size: 28))
-                        .foregroundStyle(model.stateColor)
-                        .frame(width: 36)
+                    ShieldView(look: model.shieldLook, scanning: model.leakTestRunning, frozenAt: model.frozenAnimation)
+                        .frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.stateText).font(.headline)
                         Text(model.stateDetail).font(.caption).foregroundStyle(.secondary)

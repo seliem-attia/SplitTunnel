@@ -359,22 +359,16 @@ final class AppModel: ObservableObject {
 
     // MARK: - Presentation
 
-    var menuBarSymbol: String {
-        guard helperReachable, let st = status else { return "shield.slash" }
-        switch st.state {
-        case .off, .needsServer: return "shield.slash"
-        case .protected: return "checkmark.shield.fill"
-        case .connecting: return "shield"
-        case .degraded: return "exclamationmark.shield.fill"
-        case .failedOpen: return "xmark.shield.fill"
-        case .paused: return "shield.lefthalf.filled"
-        }
-    }
+    var shieldLook: ShieldArt.Look { helperReachable ? ShieldArt.Look(status?.state) : .off }
+
+    /// Set for screenshots: the shield is drawn as it looks at this moment.
+    var frozenAnimation: Double?
 
     var stateColor: Color {
         switch status?.state {
         case .protected: return .green
-        case .degraded, .connecting, .paused: return .orange
+        case .connecting: return .blue
+        case .degraded, .paused: return .orange
         case .failedOpen: return .red
         default: return .secondary
         }

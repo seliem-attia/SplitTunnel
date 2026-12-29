@@ -47,21 +47,25 @@ struct MenuView: View {
     // MARK: Header
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: model.menuBarSymbol)
-                .font(.system(size: 26))
-                .foregroundStyle(stateColor)
-                .frame(width: 32)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.stateText).font(.headline)
+        HStack(alignment: .center, spacing: 12) {
+            ShieldView(look: model.shieldLook,
+                       traffic: (model.status?.vpnRateDown ?? 0) + (model.status?.vpnRateUp ?? 0) > 20_000,
+                       scanning: model.leakTestRunning, frozenAt: model.frozenAnimation)
+                .frame(width: 58, height: 58)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.stateText).font(.title3.weight(.semibold))
                 if let st = model.status {
                     if let server = st.currentServer, st.state != .off {
                         Text(String(format: L("Server: %@"), server)).font(.caption).foregroundStyle(.secondary)
                     }
                     if st.state == .protected || st.vpnRateDown > 0 {
-                        Text(String(format: L("VPN %@/s down, %@/s up · %@ total"),
-                                    formatBytes(st.vpnRateDown), formatBytes(st.vpnRateUp), formatBytes(st.vpnBytes)))
-                            .font(.caption).foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            Label(formatBytes(st.vpnRateDown) + "/s", systemImage: "arrow.down")
+                            Label(formatBytes(st.vpnRateUp) + "/s", systemImage: "arrow.up")
+                        }
+                        .labelStyle(TightLabel())
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        .help(String(format: L("%@ through the VPN since the helper started"), formatBytes(st.vpnBytes)))
                     }
                     if let until = st.pausedUntil {
                         Text(String(format: L("Paused until %@"), until.formatted(date: .omitted, time: .shortened)))
@@ -76,7 +80,7 @@ struct MenuView: View {
                     }
                 }
             }
-            Spacer()
+            Spacer(minLength: 0)
             if model.helperReachable {
                 Toggle("", isOn: Binding(get: { model.settings.enabled }, set: { model.setEnabled($0) }))
                     .toggleStyle(.switch)
@@ -84,15 +88,8 @@ struct MenuView: View {
                     .help(L("Protection on or off"))
             }
         }
-    }
-
-    private var stateColor: Color {
-        switch model.status?.state {
-        case .protected: return .green
-        case .degraded, .connecting, .paused: return .orange
-        case .failedOpen: return .red
-        default: return .secondary
-        }
+        .padding(10)
+        .background(model.stateColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     // MARK: Install
@@ -221,23 +218,7 @@ struct MenuView: View {
                     }
                 }
             }
-            if let r = model.leakTest {
-                ForEach(r.checks) { c in
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: c.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                            .foregroundStyle(c.ok ? .green : .red)
-                        VStack(alignment: .leading) {
-                            Text(c.title).font(.caption.bold())
-                            // Details only where they matter: failures, and the two IPs.
-                            if !c.ok || c.title == L("VPN exit") || c.title.hasPrefix(L("Other apps")) {
-                                Text(c.detail).font(.caption).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    .help(c.detail)
-                }
-            }
+            if let r = model.leakTest { LeakResults(result: r) }
         }
     }
 
@@ -257,6 +238,56 @@ struct MenuView: View {
                 .buttonStyle(.borderless)
                 .font(.caption)
         }
+    }
+}
+
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
+    }
+}
+
+/// One line when everything passed (click for the list); failures are always spelled out.
+struct LeakResults: View {
+    let result: LeakTest.Result
+    @StateObject private var open = Box(false)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if result.passed {
+                Button { open.value.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text(String(format: L("All %d checks passed"), result.checks.count)).font(.caption.bold())
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(open.value ? 90 : 0))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            ForEach(result.checks.filter { open.value || !$0.ok }) { c in
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: c.ok ? "checkmark" : "xmark.octagon.fill")
+                        .font(.caption)
+                        .foregroundStyle(c.ok ? .green : .red)
+                        .frame(width: 14)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(c.title).font(.caption.bold())
+                        Text(c.detail).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background((result.passed ? Color.green : Color.red).opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }
 
