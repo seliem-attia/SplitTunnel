@@ -36,6 +36,8 @@ final class Controller: @unchecked Sendable {
     private var pausedUntil: Date?
     private var lastStats = Date.distantPast
     private var connBytes: [String: Int64] = [:]
+    /// Those of them that belong to a program other than macOS' download service.
+    private var appConns: Set<String> = []
     /// The VPN carried something since the last look.
     private var vpnUsed = false
     private var totalBytes: Int64 = 0
@@ -118,6 +120,7 @@ final class Controller: @unchecked Sendable {
         if !clean && !engine.api.closeAll() { rulesChanged(); return }
         Log.write("rules exchanged, engine kept running")
         connBytes = [:]
+        appConns = []
         sleep.reset(now: Date())
         status.tunnelOK = nil
         tunnelFails = 0
@@ -370,6 +373,7 @@ final class Controller: @unchecked Sendable {
         engine.stop()
         needsRestart = true
         connBytes = [:]
+        appConns = []
         status.vpnRateDown = 0
         status.vpnRateUp = 0
         status.vpnApps = []
@@ -396,18 +400,19 @@ final class Controller: @unchecked Sendable {
         let running = Processes.selectedRunning(settings)
         let used = vpnUsed
         vpnUsed = false
-        switch sleep.update(inUse: running || used, ready: status.tunnelOK == true, now: now) {
+        switch sleep.update(appRunning: running, used: used, ready: status.tunnelOK == true, now: now) {
         case .none: break
         case .fellAsleep:
-            // Silent for two minutes and their app is gone. Left open, their keep-alives would
-            // go on using the connection to the server.
-            for id in connBytes.keys { _ = engine.api.close(id) }
+            // Their program is gone. Left open, their keep-alives would go on using the
+            // connection to the server. Connections of macOS stay: it would open them again
+            // at once and wake the VPN.
+            for id in appConns { _ = engine.api.close(id) }
             Log.write("no selected app runs: VPN connection asleep")
         case .wokeUp:
             Log.write("VPN connection awake (\(running ? "selected app started" : "traffic"))")
-            nextTunnelTest = now
             // Say "protected" again only after a fresh test. A stray background download is not
-            // worth a change of the icon.
+            // worth a change of the icon, nor a test unless it goes on.
+            nextTunnelTest = running ? now : now.addingTimeInterval(SleepTimer.strayDelay + 10)
             if running { status.tunnelOK = nil; tunnelFails = 0 }
         }
     }
@@ -492,6 +497,7 @@ final class Controller: @unchecked Sendable {
         lastStats = now
         guard let conns = engine.api.connections() else { return }
         var seen: [String: Int64] = [:]
+        var fromApps: Set<String> = []
         var down: Int64 = 0
         var up: Int64 = 0
         var perApp: [String: Int] = [:]
@@ -512,9 +518,11 @@ final class Controller: @unchecked Sendable {
             }
             let path = ((c["metadata"] as? [String: Any])?["processPath"] as? String) ?? ""
             perApp[appKey(path), default: 0] += 1
+            if !path.isEmpty && path != MihomoConfig.downloadDaemon { fromApps.insert(id) }
         }
         if SleepTimer.used(before: connBytes, now: seen) { vpnUsed = true }
         connBytes = seen
+        appConns = fromApps
         let secs = max(elapsed, 1)
         status.vpnRateDown = Int64(Double(down) / secs)
         status.vpnRateUp = Int64(Double(up) / secs)

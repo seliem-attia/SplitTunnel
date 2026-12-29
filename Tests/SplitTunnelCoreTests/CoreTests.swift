@@ -450,19 +450,19 @@ private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2
 @Test func vpnSleepsOnlyWhenUnusedAndTested() {
     let t0 = Date(timeIntervalSince1970: 1_000_000)
     var s = SleepTimer(now: t0)
-    #expect(s.update(inUse: false, ready: true, now: t0 + 119) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 119) == .none)
     // An open problem keeps it awake, so it is found and reported.
-    #expect(s.update(inUse: false, ready: false, now: t0 + 500) == .none)
-    #expect(s.update(inUse: false, ready: true, now: t0 + 501) == .fellAsleep)
+    #expect(s.update(appRunning: false, used: false, ready: false, now: t0 + 500) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 501) == .fellAsleep)
     #expect(s.asleep)
-    #expect(s.update(inUse: false, ready: true, now: t0 + 502) == .none)
-    #expect(s.update(inUse: true, ready: true, now: t0 + 503) == .wokeUp)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 502) == .none)
+    #expect(s.update(appRunning: true, used: false, ready: true, now: t0 + 503) == .wokeUp)
     #expect(!s.asleep)
     // Counts again from the last use, also after the clock was set back.
-    #expect(s.update(inUse: false, ready: true, now: t0 + 600) == .none)
-    #expect(s.update(inUse: false, ready: true, now: t0 + 100) == .none)
-    #expect(s.update(inUse: false, ready: true, now: t0 + 219) == .none)
-    #expect(s.update(inUse: false, ready: true, now: t0 + 220) == .fellAsleep)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 600) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 100) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 219) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 220) == .fellAsleep)
     s.reset(now: t0 + 300)
     #expect(!s.asleep)
 }
@@ -497,4 +497,19 @@ private let modernMeta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2
     #expect(!SleepTimer.used(before: ["a": 50], now: ["a": 50]))
     #expect(SleepTimer.used(before: ["a": 50, "b": 7], now: ["a": 50, "b": 8]))
     #expect(!SleepTimer.used(before: ["a": 50, "b": 7], now: ["a": 50]))
+}
+
+@Test func strayTrafficKeepsItAwakeOnlyBriefly() {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    var s = SleepTimer(now: t0)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 120) == .fellAsleep)
+    #expect(s.update(appRunning: false, used: true, ready: true, now: t0 + 200) == .wokeUp)
+    #expect(s.update(appRunning: false, used: true, ready: true, now: t0 + 220) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 249) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 250) == .fellAsleep)
+    // An app that starts in between gets the full time again.
+    #expect(s.update(appRunning: false, used: true, ready: true, now: t0 + 300) == .wokeUp)
+    #expect(s.update(appRunning: true, used: false, ready: true, now: t0 + 310) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 429) == .none)
+    #expect(s.update(appRunning: false, used: false, ready: true, now: t0 + 430) == .fellAsleep)
 }

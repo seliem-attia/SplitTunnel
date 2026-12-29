@@ -42,7 +42,7 @@ With DNS inside the tunnel, apps get placeholder addresses (198.18.x.x). Which n
 
 ### Sleeping VPN connection
 
-In "only selected" mode the helper stops its tunnel tests when no selected app has run and nothing has used the VPN for two minutes, and WireGuard is configured without a steady keepalive, so nothing is sent to the VPN server. The tunnel interface, the per-app rules and the firewall stay loaded: traffic of a selected app can still only go into the tunnel, where it starts a new WireGuard handshake. "Ready" in the menu means exactly this. Single requests can wake the connection for a moment without a selected app, for example background downloads macOS names no app for and unusual DNS questions (TXT, SRV, MX). In "all except selected" mode the connection never sleeps.
+In "only selected" mode the helper stops its tunnel tests when no selected app has run and nothing has used the VPN for two minutes, and WireGuard is configured without a steady keepalive, so nothing is sent to the VPN server. The tunnel interface, the per-app rules and the firewall stay loaded: traffic of a selected app can still only go into the tunnel, where it starts a new WireGuard handshake. "Ready" in the menu means exactly this. Single requests can wake the connection for a moment without a selected app, for example background downloads macOS names no app for and unusual DNS questions (TXT, SRV, MX). It then sleeps again after 30 quiet seconds instead of two minutes. In "all except selected" mode the connection never sleeps.
 
 ## Checking it yourself
 

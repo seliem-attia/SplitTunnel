@@ -6,17 +6,23 @@ import Foundation
 public struct SleepTimer: Sendable {
     public enum Change: Equatable, Sendable { case none, fellAsleep, wokeUp }
 
-    /// So long without use before it falls asleep.
+    /// So long without use before it falls asleep, after a selected app ran.
     public static let delay: TimeInterval = 120
+    /// The same when no selected app ran since it woke up: only a background transfer of macOS
+    /// used it, and those come every few minutes.
+    public static let strayDelay: TimeInterval = 30
 
     public private(set) var asleep = false
     private var lastUse: Date
+    /// A selected app ran since the last sleep, or everything is fresh.
+    private var appRan = true
 
     public init(now: Date = Date()) { lastUse = now }
 
     /// `ready`: the tunnel was tested and works. Never falls asleep with an open problem.
-    public mutating func update(inUse: Bool, ready: Bool, now: Date) -> Change {
-        if inUse {
+    public mutating func update(appRunning: Bool, used: Bool, ready: Bool, now: Date) -> Change {
+        if appRunning { appRan = true }
+        if appRunning || used {
             lastUse = now
             guard asleep else { return .none }
             asleep = false
@@ -24,8 +30,9 @@ public struct SleepTimer: Sendable {
         }
         // The clock was set back.
         if lastUse > now { lastUse = now }
-        guard !asleep, ready, now.timeIntervalSince(lastUse) >= Self.delay else { return .none }
+        guard !asleep, ready, now.timeIntervalSince(lastUse) >= (appRan ? Self.delay : Self.strayDelay) else { return .none }
         asleep = true
+        appRan = false
         return .fellAsleep
     }
 
@@ -38,6 +45,7 @@ public struct SleepTimer: Sendable {
     /// New rules, new engine or another mode: start over, awake.
     public mutating func reset(now: Date) {
         asleep = false
+        appRan = true
         lastUse = now
     }
 }
