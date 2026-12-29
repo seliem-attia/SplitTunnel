@@ -140,7 +140,7 @@ func describe(_ st: HelperStatus, _ s: Settings) -> String {
     }
     lines.append("State:    \(state)")
     if let m = st.message { lines.append("Note:     \(m)") }
-    for p in st.appProblems { lines.append("Warning:  \(p)") }
+    for p in st.appProblems ?? [] { lines.append("Warning:  \(p)") }
     if let f = st.foreignVPN { lines.append("Conflict: another VPN is active (\(f))") }
     lines.append("Mode:     " + (s.mode == .onlySelected ? "only the selected apps use the VPN" : "everything uses the VPN except the selected apps"))
     lines.append("Server:   \(st.currentServer ?? "-")" + (s.fixedServer == nil ? " (automatic)" : " (fixed)") + ", \(st.serverCount) imported")
@@ -266,7 +266,7 @@ case "doctor":
     if s.tunnelDNS && st.dnsThroughTunnel == false {
         problems.append("Name lookups do not go through the tunnel. Read /Library/Logs/SplitTunnel/helper.log and report it as an issue.")
     }
-    problems += st.appProblems
+    problems += st.appProblems ?? []
     if s.enabled && st.state != .protected && st.state != .paused {
         problems.append("Not protected yet. Wait a few seconds (splittunnelctl wait), then read /Library/Logs/SplitTunnel/helper.log.")
     }

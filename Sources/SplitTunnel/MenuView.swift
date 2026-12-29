@@ -78,7 +78,7 @@ struct MenuView: View {
                     if let msg = st.message {
                         Text(L(msg)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(st.appProblems, id: \.self) { p in
+                    ForEach(st.appProblems ?? [], id: \.self) { p in
                         Text(L(p)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
                     if model.settings.enabled, model.settings.tunnelDNS, st.dnsThroughTunnel == false {

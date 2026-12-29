@@ -36,6 +36,7 @@ git clone https://github.com/seliem-attia/SplitTunnel.git ~/SplitTunnel   # skip
 cd ~/SplitTunnel
 bash scripts/build-app.sh          # builds mihomo (first run: a few minutes), the app, helper and splittunnelctl
 osascript -e 'quit app "SplitTunnel"' 2>/dev/null; sleep 1
+rm -rf /Applications/SplitTunnel.app    # an older copy; mixing two versions breaks the signature
 ditto dist/SplitTunnel.app /Applications/SplitTunnel.app
 open /Applications/SplitTunnel.app
 ```

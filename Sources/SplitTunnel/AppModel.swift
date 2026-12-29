@@ -348,10 +348,10 @@ final class AppModel: ObservableObject {
             }
         }
         lastState = st.state
-        for p in st.appProblems where !lastAppProblems.contains(p) {
+        for p in st.appProblems ?? [] where !lastAppProblems.contains(p) {
             notify(title: L("App not protected"), body: L(p))
         }
-        lastAppProblems = st.appProblems
+        lastAppProblems = st.appProblems ?? []
         if settings.tunnelDNS, st.dnsThroughTunnel == false, lastDNS != false {
             notify(title: L("Name lookups leave the tunnel"), body: Self.dnsWarning)
         }

@@ -54,7 +54,8 @@ brew install go
 git clone https://github.com/seliem-attia/SplitTunnel.git
 cd SplitTunnel
 bash scripts/build-app.sh
-cp -R dist/SplitTunnel.app /Applications/
+rm -rf /Applications/SplitTunnel.app      # an older version, if there is one (quit it first)
+ditto dist/SplitTunnel.app /Applications/SplitTunnel.app
 open /Applications/SplitTunnel.app
 ```
 

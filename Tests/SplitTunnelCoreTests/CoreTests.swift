@@ -335,3 +335,10 @@ func leakResult(_ p: ProbeReport, own: String? = "198.51.100.23", mode: RoutingM
     #expect(LeakTest.systemProxy(["HTTPSEnable": 1, "HTTPSProxy": "192.0.2.5", "HTTPSPort": 8080]) == "192.0.2.5:8080")
     #expect(LeakTest.systemProxy(["HTTPSEnable": 0]) == nil)
 }
+
+/// Exactly what helper 0.4 sends. A newer app must read it, otherwise it cannot offer the update.
+@Test func understandsAnOlderHelper() throws {
+    let json = #"{"ok":true,"status":{"version":"0.4.0","state":"protected","mode":"onlySelected","engineRunning":true,"firewallActive":true,"serverCount":2,"vpnBytes":1,"vpnRateDown":0,"vpnRateUp":0,"vpnApps":[],"updated":1800000000}}"#
+    let r = try HelperCoding.decoder().decode(HelperResponse.self, from: Data(json.utf8))
+    #expect(r.status?.version == "0.4.0" && r.status?.state == .protected)
+}

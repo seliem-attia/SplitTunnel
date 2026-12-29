@@ -84,8 +84,9 @@ public struct HelperStatus: Codable, Equatable, Sendable {
     /// Name lookups are answered inside the tunnel (nil: not checked yet or DNS option off).
     public var dnsThroughTunnel: Bool? = nil
     /// Selected apps that would not be recognised: running from another place than the one in
-    /// the list, or missing there. Ready to show.
-    public var appProblems: [String] = []
+    /// the list, or missing there. Ready to show. Optional like every field added later: after
+    /// an update the app must still understand the older helper, or it cannot update it.
+    public var appProblems: [String]? = nil
     public var engineRunning: Bool = false
     public var firewallActive: Bool = false
     public var tunnelOK: Bool? = nil
